@@ -1,0 +1,30 @@
+{
+  "name": "orbit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Orbit — AI-assisted planning, routine and wellness accountability platform for college students. Phase 1: Supabase backend.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:unit": "vitest run tests/unit",
+    "test:db": "vitest run tests/db",
+    "db:local:up": "bash scripts/local-db.sh up",
+    "db:local:down": "bash scripts/local-db.sh down",
+    "db:local:reset": "bash scripts/local-db.sh reset",
+    "db:seed": "bash scripts/local-db.sh seed",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.11.10",
+    "dotenv": "^16.4.7",
+    "pg": "^8.13.1",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.47.10",
+    "zod": "^3.24.1"
+  }
+}

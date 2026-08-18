@@ -1,0 +1,43 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# next.js / build output
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+
+# env — never commit real credentials
+.env
+.env.*
+!.env.example
+
+# supabase local
+supabase/.branches/
+supabase/.temp/
+supabase/.env
+**/.supabase/
+
+# test / tooling output
+coverage/
+.vitest/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+logs/
+
+# local postgres scratch cluster used by the db test harness
+pgdata/
+.pgdata/
+
+# editor / os
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+!.vscode/extensions.json
