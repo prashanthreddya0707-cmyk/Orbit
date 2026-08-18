@@ -1,0 +1,12 @@
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg-app);color:var(--text-body);font-family:var(--font-body);font-size:var(--text-base);line-height:var(--lh-base);-webkit-font-smoothing:antialiased;text-wrap:pretty}
+h1,h2,h3,h4{font-family:var(--font-display);color:var(--text-heading);letter-spacing:var(--tracking-tight);margin:0}
+h1{font-size:var(--text-h1);line-height:var(--lh-h1);font-weight:var(--weight-bold)}
+h2{font-size:var(--text-h2);line-height:var(--lh-h2);font-weight:var(--weight-bold)}
+h3{font-size:var(--text-h3);line-height:var(--lh-h3);font-weight:var(--weight-semibold)}
+p{margin:0 0 var(--space-3)}
+a{color:var(--text-link);text-decoration:none;font-weight:var(--weight-medium);transition:color var(--dur-fast) var(--ease-standard)}
+a:hover{color:var(--text-link-hover)}
+button{font:inherit}
+:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px;border-radius:var(--radius-sm)}
+::selection{background:var(--orbit-coral-100);color:var(--orbit-espresso)}

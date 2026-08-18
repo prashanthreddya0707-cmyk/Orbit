@@ -6,9 +6,14 @@ routines, and track sleep, water, exercise and steps; an AI companion ("Buddy")
 offers observations and reviews but **never generates the plan**. A Telegram bot
 mirrors the app for lightweight logging and reminders.
 
-This repository currently contains **Phase 1: the complete Supabase backend** —
-schema, migrations, Row Level Security, auth, storage, Edge Functions and tests.
-There is no frontend yet; that is Phase 2.
+This repository contains **Phase 1 (the complete Supabase backend)** and
+**Phase 2 (the complete frontend, built against a fixture data layer)**.
+
+Phase 2 is deliberately disconnected from the network: every screen reads and
+writes through `lib/data/`, whose functions mirror the real RPC and table shapes
+but are backed by an in-memory fixture store. Phase 3 replaces those function
+bodies with Supabase calls — the signatures, return shapes and callers do not
+change. See `docs/PHASE2_HANDOFF.md` for the function-by-function map.
 
 ---
 
@@ -16,14 +21,17 @@ There is no frontend yet; that is Phase 2.
 
 | Concern | Choice |
 |---|---|
+| Frontend | Next.js 14 (App Router), React 18, TypeScript strict |
+| UI | The Orbit design system — tokens copied verbatim, components ported to TS |
+| Icons | `lucide-react` 0.462.0 |
 | Database | Supabase PostgreSQL 17 |
 | Auth | Supabase Auth (email + password; TOTP MFA for admins) |
 | Authorization | Row Level Security on every table |
 | Server logic | Postgres functions and triggers, plus six Deno Edge Functions |
 | Scheduling | `pg_cron` (+ `pg_net` for the two jobs that must leave the database) |
 | Storage | One bucket, `avatars` |
-| Validation | Zod, at every Edge Function boundary |
-| Tests | Vitest against a real PostgreSQL cluster |
+| Validation | Zod, at every Edge Function boundary and every form |
+| Tests | Vitest — database suites against a real PostgreSQL cluster, UI suites in jsdom with React Testing Library and `vitest-axe` |
 
 No Express server, no Prisma, no GraphQL. Ordinary CRUD goes directly from the
 client to PostgREST and is protected by RLS; an Edge Function exists only where
@@ -54,9 +62,10 @@ and exercise the policies and business rules against it — so a passing run is
 evidence about the real migrations, not about a hand-written copy of them.
 
 ```bash
-npm test              # everything
-npm run test:unit     # pure logic only, no database needed
+npm test              # everything — 626 tests
+npm run test:ui       # frontend only, no database needed
 npm run test:db       # database, RLS and business-logic suites
+npm run dev           # the app itself, on http://localhost:3000
 ```
 
 What is covered:
@@ -64,12 +73,28 @@ What is covered:
 | Suite | Tests | Covers |
 |---|---:|---|
 | `tests/db/rls.test.ts` | 137 | the §5 policy matrix for every table |
+| `tests/ui/screens.test.tsx` | 111 | all 22 screens in all 5 states |
+| `tests/ui/schemas.test.ts` | 80 | every Zod form schema |
+| `tests/ui/components.test.tsx` | 70 | every core/data/app component, every state |
 | `tests/db/business-logic.test.ts` | 50 | wellness scoring, routines, streaks, risk rules, escalation |
 | `tests/db/failure-cases.test.ts` | 32 | constraints, upserts, missing ids, deletion flow |
+| `tests/a11y/axe.test.tsx` | 23 | axe scan of all 22 screens |
 | `tests/db/auth.test.ts` | 22 | sign-up trigger, blocked accounts, privilege escalation, lockout |
+| `tests/ui/flows.test.tsx` | 20 | planner, focus timer, routine recovery, setup wizard, admin lockout |
 | `tests/unit/edge-validation.test.ts` | 17 | Edge Function input validation and safe errors |
 | `tests/unit/telegram-matching.test.ts` | 16 | `/done` fuzzy matching and command parsing |
+| `tests/a11y/keyboard.test.tsx` | 14 | keyboard-only modal interaction |
+| `tests/ui/responsive.test.tsx` | 12 | both layouts and design-token discipline |
+| `tests/ui/routing.test.tsx` | 11 | protected routes and redirects |
 | `tests/db/storage.test.ts` | 11 | avatar bucket path scoping |
+
+### Seeing the UI states
+
+Every screen supports the five states from the design handoff. Append
+`?state=loading`, `empty`, `error` or `success` to any URL, or use the floating
+switcher in the bottom-right corner. The forced state drives the fixture data
+layer itself, so `loading` really does leave promises unsettled and `error`
+really does reject.
 
 Managing the local cluster by hand:
 
@@ -187,24 +212,38 @@ endpoint, so changing provider is a change to `AI_PROVIDER_BASE_URL` and
 ## Repository layout
 
 ```
+app/               25 Next.js routes (thin wrappers around the screens)
+components/
+  core/ data/ app/ the ported design system
+  states/          loading / empty / error / success, with the handoff's copy
+  screens/         13 user + 9 admin screens
+lib/
+  data/            the data layer Phase 3 swaps — one module per domain
+  schemas/         every Zod form schema
+  state/           session, toast, screen-state, data hook
+  types/           database.ts, GENERATED from the migrations
+styles/            globals.css + tokens/ copied verbatim from the design system
+public/            fonts and the design system's PNG assets
 supabase/
   migrations/      24 migrations, applied in filename order
   functions/       6 Edge Functions + _shared/
   seed.sql         reference data, plus optional dev accounts
   config.toml      CLI configuration
 scripts/
+  generate-types.mjs  regenerates lib/types/database.ts from the migrations
   local-db.sh      throwaway PostgreSQL cluster for the tests
   supabase-shim.sql  local stand-in for the auth/storage schemas
 tests/             Vitest suites (see the table above)
 docs/
-  PHASE1_HANDOFF.md  full Phase 1 report and Phase 2 starting point
+  PHASE1_HANDOFF.md  the backend report
+  PHASE2_HANDOFF.md  the frontend report and the Phase 3 integration map
 ```
 
 ---
 
-## Next: Phase 2
+## Next: Phase 3 — integration
 
-`docs/PHASE1_HANDOFF.md` is written for a fresh session with no memory of this
-one. It covers what exists, what was verified, the decisions taken where the
-design handoff was silent, and what a frontend needs to know to build against
-this backend as-is.
+`docs/PHASE2_HANDOFF.md` carries the function-by-function map from each
+`lib/data/` function to the Supabase call that replaces it, plus the decisions
+taken where the brief left room and the open issues Phase 3 should pick up
+first. `docs/PHASE1_HANDOFF.md` covers the backend it will connect to.

@@ -2,29 +2,52 @@
   "name": "orbit",
   "version": "0.1.0",
   "private": true,
-  "description": "Orbit — AI-assisted planning, routine and wellness accountability platform for college students. Phase 1: Supabase backend.",
-  "engines": { "node": ">=20" },
+  "description": "Orbit \u2014 AI-assisted planning, routine and wellness accountability platform for college students. Phase 1: Supabase backend.",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:unit": "vitest run tests/unit",
     "test:db": "vitest run tests/db",
     "db:local:up": "bash scripts/local-db.sh up",
     "db:local:down": "bash scripts/local-db.sh down",
     "db:local:reset": "bash scripts/local-db.sh reset",
     "db:seed": "bash scripts/local-db.sh seed",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "test:ui": "vitest run tests/ui tests/a11y",
+    "generate:types": "node scripts/generate-types.mjs"
   },
   "devDependencies": {
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.0.1",
+    "@testing-library/user-event": "^14.5.2",
     "@types/node": "^22.10.2",
     "@types/pg": "^8.11.10",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "axe-core": "^4.10.2",
     "dotenv": "^16.4.7",
+    "eslint": "^8.57.1",
+    "eslint-config-next": "^14.2.18",
+    "jsdom": "^25.0.1",
     "pg": "^8.13.1",
+    "prettier": "^3.4.2",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "vitest-axe": "^0.1.0"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.47.10",
+    "lucide-react": "^0.462.0",
+    "next": "^14.2.18",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "zod": "^3.24.1"
   }
 }

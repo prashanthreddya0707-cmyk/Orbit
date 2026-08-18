@@ -1,0 +1,29 @@
+:root{
+--font-display:"Outfit","Segoe UI",system-ui,sans-serif;   /* numbers, headings, nav, brand */
+--font-body:"DM Sans","Segoe UI",system-ui,sans-serif;     /* prose, labels, table text */
+--font-mono:ui-monospace,"SFMono-Regular",Menlo,monospace;
+
+--weight-regular:400;
+--weight-medium:500;
+--weight-semibold:600;
+--weight-bold:700;
+--weight-extrabold:800;
+
+/* Display / metric numerals — Outfit */
+--text-metric-xl:34px;   --lh-metric-xl:38px;
+--text-metric:30px;      --lh-metric:34px;
+--text-h1:28px;          --lh-h1:34px;
+--text-h2:22px;          --lh-h2:28px;
+--text-h3:18px;          --lh-h3:24px;
+
+/* Body — DM Sans */
+--text-lg:16px;          --lh-lg:24px;
+--text-base:15px;        --lh-base:22px;
+--text-sm:14px;          --lh-sm:20px;
+--text-xs:13px;          --lh-xs:18px;
+--text-2xs:11px;         --lh-2xs:14px;
+
+--tracking-tight:-0.02em;
+--tracking-normal:0;
+--tracking-caps:0.08em;
+}

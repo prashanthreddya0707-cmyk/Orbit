@@ -1,0 +1,70 @@
+:root{
+/* ── Brand base ─────────────────────────────── */
+--orbit-navy-900:#0B1220;   /* app shell / sidebar */
+--orbit-navy-800:#141C2B;   /* raised panel on shell */
+--orbit-navy-700:#1F2937;   /* palette "Primary" */
+--orbit-navy-500:#334155;
+--orbit-coral-600:#D9482C;
+--orbit-coral-500:#F26B4E;  /* palette "Accent" — the one true accent */
+--orbit-coral-400:#F58A72;
+--orbit-coral-100:#FDE3DC;
+--orbit-coral-50:#FDEDE9;
+--orbit-cream:#FAF7F2;      /* palette "Background" */
+--orbit-white:#FFFFFF;      /* palette "Surface" */
+--orbit-espresso:#2B2118;   /* palette "Text" */
+
+/* ── Neutrals (warm-leaning greys) ──────────── */
+--neutral-0:#FFFFFF;
+--neutral-50:#FAF7F2;
+--neutral-100:#F3EFE9;
+--neutral-200:#E9E3DA;
+--neutral-300:#D8D1C7;
+--neutral-400:#A9A196;
+--neutral-500:#7C736A;
+--neutral-600:#5A524A;
+--neutral-700:#3D362F;
+--neutral-900:#2B2118;
+
+/* ── Data / wellness palette (from asset sheet) ── */
+--data-study:#F59E0B;
+--data-exercise:#12855A;
+--data-water:#2F80ED;
+--data-sleep:#7C4DE8;
+--data-tasks:#F59E0B;
+--data-focus:#3B82F6;
+--data-progress:#1B9C6B;
+
+/* ── Status (schedule + task chips) ─────────── */
+--status-live-fg:#D9482C;   --status-live-bg:#FDEDE9;
+--status-done-fg:#12855A;   --status-done-bg:#E6F4EC;
+--status-break-fg:#B4791E;  --status-break-bg:#FBF0DC;
+--status-todo-fg:#2F6FD0;   --status-todo-bg:#E8F1FD;
+--status-focus-fg:#D9455E;  --status-focus-bg:#FDE8EB;
+--status-planned-fg:#5A524A;--status-planned-bg:#F0ECE6;
+
+/* ── Semantic aliases ───────────────────────── */
+--bg-app:var(--orbit-cream);
+--bg-shell:var(--orbit-navy-900);
+--bg-shell-raised:var(--orbit-navy-800);
+--surface-card:var(--neutral-0);
+--surface-sunken:var(--neutral-100);
+--surface-accent:var(--orbit-coral-500);
+--surface-accent-soft:var(--orbit-coral-50);
+
+--text-heading:var(--orbit-espresso);
+--text-body:var(--neutral-700);
+--text-muted:var(--neutral-500);
+--text-faint:var(--neutral-400);
+--text-on-accent:#FFFFFF;
+--text-on-shell:#FFFFFF;
+--text-on-shell-muted:#9AA4B2;
+--text-link:var(--orbit-coral-600);
+--text-link-hover:var(--orbit-coral-500);
+
+--border-hairline:var(--neutral-200);
+--border-strong:var(--neutral-300);
+--border-on-shell:rgba(255,255,255,.08);
+--focus-ring:rgba(242,107,78,.38);
+
+--track-empty:var(--neutral-200);
+}
