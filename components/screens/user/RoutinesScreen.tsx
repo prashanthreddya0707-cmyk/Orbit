@@ -13,6 +13,7 @@ import { ScreenStates } from '@/components/states';
 import { useOrbitQuery } from '@/lib/state/use-orbit-query';
 import { qk } from '@/lib/state/queries';
 import { useInvalidate } from '@/lib/state/use-orbit-query';
+import { useAction } from '@/lib/state/use-action';
 import { useToast } from '@/lib/state/toast';
 import * as routinesApi from '@/lib/data/routines';
 import { fieldErrors, routineBuilderSchema, routineSchema } from '@/lib/schemas';
@@ -41,6 +42,7 @@ export function RoutinesScreen({ onNavigate }: { onNavigate: (path: string) => v
   const routines = useOrbitQuery(qk.routineList(), () => routinesApi.listRoutines());
   const instances = useOrbitQuery(qk.routineInstances(), () => routinesApi.listRoutineInstances());
   const invalidate = useInvalidate();
+  const act = useAction();
   const [createOpen, setCreateOpen] = React.useState(false);
   const [builderOpen, setBuilderOpen] = React.useState(false);
   const [expanded, setExpanded] = React.useState<string | null>(null);
@@ -48,7 +50,7 @@ export function RoutinesScreen({ onNavigate }: { onNavigate: (path: string) => v
   const list = routines.data ?? [];
   const all = instances.data ?? [];
 
-  const recover = async (instanceId: string, status: 'do_later' | 'rescheduled' | 'skipped' | 'done') => {
+  const recover = (instanceId: string, status: 'do_later' | 'rescheduled' | 'skipped' | 'done') => act(async () => {
     await routinesApi.resolveRoutineInstance(instanceId, status);
     // Both the routine and its instances, per §5: the streak lives on the
     // routine row and the RPC just changed it, so refetching only the instance
@@ -62,7 +64,7 @@ export function RoutinesScreen({ onNavigate }: { onNavigate: (path: string) => v
       done: 'Marked complete.',
     };
     showToast(messages[status]);
-  };
+  });
 
   return (
     <ScreenStates

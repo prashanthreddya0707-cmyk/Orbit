@@ -10,6 +10,7 @@ import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
 import { useOrbitQuery } from '@/lib/state/use-orbit-query';
 import { qk } from '@/lib/state/queries';
+import { useAction } from '@/lib/state/use-action';
 import { useInvalidate } from '@/lib/state/use-orbit-query';
 import { useToast } from '@/lib/state/toast';
 import * as adminApi from '@/lib/data/admin';
@@ -34,6 +35,7 @@ export function AdminUsersScreen({ onNavigate }: { onNavigate: (path: string) =>
   const { showToast } = useToast();
   const [query, setQuery] = React.useState('');
   const users = useOrbitQuery(qk.adminUsers(query), () => adminApi.searchUsers(query));
+  const act = useAction();
   const invalidate = useInvalidate();
   const [selected, setSelected] = React.useState<AdminUserRow | null>(null);
   const [confirmBlock, setConfirmBlock] = React.useState<AdminUserRow | null>(null);
@@ -142,7 +144,7 @@ export function AdminUsersScreen({ onNavigate }: { onNavigate: (path: string) =>
       <ConfirmDialog
         open={confirmBlock !== null}
         onClose={() => setConfirmBlock(null)}
-        onConfirm={async () => {
+        onConfirm={() => act(async () => {
           const user = confirmBlock!;
           setConfirmBlock(null);
           await adminApi.setUserBlocked(user.id, !user.is_blocked);
@@ -153,7 +155,7 @@ export function AdminUsersScreen({ onNavigate }: { onNavigate: (path: string) =>
           );
           // The KPI card counts blocked users, so it is stale now too.
           await invalidate(qk.adminUsers(query), qk.adminKpis());
-        }}
+        })}
         title={confirmBlock?.is_blocked ? 'Unblock this user?' : 'Block this user?'}
         description={
           confirmBlock?.is_blocked

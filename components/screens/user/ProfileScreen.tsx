@@ -12,6 +12,7 @@ import { ScreenStates } from '@/components/states';
 import { useOrbitQuery } from '@/lib/state/use-orbit-query';
 import { qk } from '@/lib/state/queries';
 import { useInvalidate } from '@/lib/state/use-orbit-query';
+import { useAction } from '@/lib/state/use-action';
 import { useToast } from '@/lib/state/toast';
 import * as profileApi from '@/lib/data/profile';
 import {
@@ -49,6 +50,7 @@ export function ProfileScreen({ onNavigate }: { onNavigate: (path: string) => vo
   const goals = useOrbitQuery(qk.goals(), () => profileApi.listGoals());
   const parent = useOrbitQuery(qk.parentSettings(), () => profileApi.getParentSettings());
   const invalidate = useInvalidate();
+  const act = useAction();
 
   return (
     <ScreenStates
@@ -66,10 +68,10 @@ export function ProfileScreen({ onNavigate }: { onNavigate: (path: string) => vo
           college={profile.data?.college ?? ''}
           courseAndYear={profile.data?.course_and_year ?? ''}
           avatarUrl={profile.data?.avatar_url ?? null}
-          onSaved={async () => {
+          onSaved={() => act(async () => {
             await invalidate(qk.profile());
             showToast('Profile saved.');
-          }}
+          })}
         />
 
         <Card>
@@ -95,18 +97,18 @@ export function ProfileScreen({ onNavigate }: { onNavigate: (path: string) => vo
 
         <ParentAccountabilityCard
           initial={parent.data}
-          onSaved={async (enabled) => {
+          onSaved={(enabled) => act(async () => {
             await invalidate(qk.parentSettings());
             showToast(enabled ? 'Parent Accountability is on.' : 'Parent Accountability is off.');
-          }}
+          })}
         />
 
         <DangerZone
           deletionRequestedAt={profile.data?.deletion_requested_at ?? null}
-          onChanged={async (requested) => {
+          onChanged={(requested) => act(async () => {
             await invalidate(qk.profile());
             showToast(requested ? 'Deletion requested. You have 30 days to change your mind.' : 'Deletion request cancelled.');
-          }}
+          })}
         />
       </div>
     </ScreenStates>

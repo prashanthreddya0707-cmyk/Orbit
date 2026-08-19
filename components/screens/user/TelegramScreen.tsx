@@ -10,6 +10,7 @@ import { ScreenStates } from '@/components/states';
 import { useOrbitQuery } from '@/lib/state/use-orbit-query';
 import { qk } from '@/lib/state/queries';
 import { useInvalidate } from '@/lib/state/use-orbit-query';
+import { useAction } from '@/lib/state/use-action';
 import { useToast } from '@/lib/state/toast';
 import * as telegramApi from '@/lib/data/telegram';
 
@@ -24,6 +25,7 @@ export function TelegramScreen({ onNavigate }: { onNavigate: (path: string) => v
   const { showToast } = useToast();
   const link = useOrbitQuery(qk.telegram(), () => telegramApi.getTelegramLink());
   const invalidate = useInvalidate();
+  const act = useAction();
   const [confirmDisconnect, setConfirmDisconnect] = React.useState(false);
 
   const connected = link.data;
@@ -151,12 +153,12 @@ export function TelegramScreen({ onNavigate }: { onNavigate: (path: string) => v
       <ConfirmDialog
         open={confirmDisconnect}
         onClose={() => setConfirmDisconnect(false)}
-        onConfirm={async () => {
+        onConfirm={() => act(async () => {
           setConfirmDisconnect(false);
           await telegramApi.disconnectTelegram();
           await invalidate(qk.telegram());
           showToast('Telegram disconnected.');
-        }}
+        })}
         title="Disconnect Telegram?"
         description="You'll stop getting the Morning Brief and reminders there. Your plan, routines and wellness history are unaffected."
         confirmLabel="Disconnect"

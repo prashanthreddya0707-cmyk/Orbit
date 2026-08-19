@@ -1,7 +1,8 @@
 import React from 'react';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import { renderScreen, ADMIN_SESSION, noop } from './harness';
+import { asAdmin, asStudent, setUpWorld } from './world';
 import { SCREEN_COPY, type ScreenKey } from '@/components/states/copy';
 import type { ScreenState } from '@/lib/state/screen-state';
 import type { Session } from '@/lib/data/auth';
@@ -73,6 +74,17 @@ const SCREENS: ScreenCase[] = [
   { key: 'adminLegal', name: 'Admin legal editor', element: <AdminLegalScreen onNavigate={noop} />, defaultMarker: /Version history/, session: ADMIN_SESSION },
 ];
 
+beforeAll(setUpWorld, 120_000);
+
+/**
+ * Each screen renders against the real stack. Admin screens need an aal2
+ * session or their queries are refused, which is the behaviour rather than a
+ * test convenience — see the RLS suites.
+ */
+beforeEach(async () => {
+  await asStudent();
+});
+
 it('covers every one of the 22 screens', () => {
   expect(SCREENS).toHaveLength(22);
 });
@@ -80,6 +92,10 @@ it('covers every one of the 22 screens', () => {
 describe.each(SCREENS)('$name', ({ key, element, defaultMarker, session }) => {
   const options = (state: ScreenState) =>
     session === undefined ? { state } : { state, session };
+
+  beforeEach(async () => {
+    if (session === ADMIN_SESSION) await asAdmin();
+  });
 
   it('renders its default state', async () => {
     renderScreen(element, options('default'));

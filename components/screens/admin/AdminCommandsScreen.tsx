@@ -11,6 +11,7 @@ import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
 import { useOrbitQuery } from '@/lib/state/use-orbit-query';
 import { qk } from '@/lib/state/queries';
+import { useAction } from '@/lib/state/use-action';
 import { useToast } from '@/lib/state/toast';
 import * as adminApi from '@/lib/data/admin';
 import { fieldErrors, slashCommandSchema } from '@/lib/schemas';
@@ -26,6 +27,7 @@ import { fieldErrors, slashCommandSchema } from '@/lib/schemas';
 export function AdminCommandsScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { showToast } = useToast();
   const commands = useOrbitQuery(qk.adminCommands(), () => adminApi.listSlashCommands());
+  const act = useAction();
   const [editing, setEditing] = React.useState<adminApi.SlashCommandUsage | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState<adminApi.SlashCommandUsage | null>(null);
@@ -84,7 +86,7 @@ export function AdminCommandsScreen({ onNavigate }: { onNavigate: (path: string)
                     <Toggle
                       checked={command.is_enabled}
                       label={`${command.is_enabled ? 'Disable' : 'Enable'} ${command.command}`}
-                      onChange={async (next) => {
+                      onChange={(next) => act(async () => {
                         await adminApi.upsertSlashCommand({
                           id: command.id,
                           command: command.command,
@@ -93,7 +95,7 @@ export function AdminCommandsScreen({ onNavigate }: { onNavigate: (path: string)
                         });
                         showToast(`${command.command} ${next ? 'enabled' : 'disabled'}.`);
                         commands.reload();
-                      }}
+                      })}
                     />
                   </td>
                   <td>
@@ -124,13 +126,13 @@ export function AdminCommandsScreen({ onNavigate }: { onNavigate: (path: string)
       <ConfirmDialog
         open={confirmDelete !== null}
         onClose={() => setConfirmDelete(null)}
-        onConfirm={async () => {
+        onConfirm={() => act(async () => {
           const command = confirmDelete!;
           setConfirmDelete(null);
           await adminApi.deleteSlashCommand(command.id);
           showToast(`${command.command} deleted.`);
           commands.reload();
-        }}
+        })}
         title="Delete this command?"
         description={`${confirmDelete?.command} stops working immediately for every connected student. Its usage history is kept.`}
         confirmLabel="Delete command"

@@ -259,11 +259,13 @@ function StepPill({ index, label, active, complete }: { index: number; label: st
 /**
  * TOTP enrolment.
  *
- * Ambiguity §9: the QR is generated from the otpauth URI rather than being a
- * static image, so it is visibly a placeholder in dev and Phase 3 can drop in
- * the real SVG that `supabase.auth.mfa.enroll()` returns without changing the
- * layout. The secret is shown in text too, because not every authenticator
- * scans.
+ * Phase 3 replaced Phase 2's drawn placeholder with the real SVG
+ * `supabase.auth.mfa.enroll()` returns, which is genuinely scannable. The layout
+ * did not have to change, which is what the placeholder was shaped for.
+ *
+ * The secret is still shown as text, because not every authenticator scans, and
+ * the `otpauth://` URI is offered as a link so a phone browser can hand it
+ * straight to the app.
  */
 export function TotpEnrolmentPanel({
   enrolment, onDone,
@@ -283,7 +285,7 @@ export function TotpEnrolmentPanel({
       </p>
 
       <div className="row" style={{ gap: 'var(--space-5)', alignItems: 'flex-start' }}>
-        <PlaceholderQr value={enrolment.otpauthUri} />
+        <EnrolmentQr svg={enrolment.qrCodeSvg} uri={enrolment.otpauthUri} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <p className="field__label">Setup key</p>
           <code
@@ -308,32 +310,50 @@ export function TotpEnrolmentPanel({
   );
 }
 
-/** A deterministic block pattern derived from the URI. Obviously not scannable. */
-function PlaceholderQr({ value }: { value: string }) {
-  const cells = React.useMemo(() => {
-    const out: boolean[] = [];
-    for (let i = 0; i < 144; i++) {
-      const code = value.charCodeAt(i % value.length);
-      out.push((code + i * 7) % 3 === 0);
-    }
-    return out;
-  }, [value]);
+/**
+ * The QR the Auth server generated, rendered as-is.
+ *
+ * `dangerouslySetInnerHTML` is warranted here and only here: the value comes
+ * from Supabase Auth's own enrolment response over TLS, not from user input, and
+ * an SVG cannot be inlined any other way. If the server ever returns nothing,
+ * the setup key beside it is still a complete path through enrolment, so the
+ * fallback is a labelled gap rather than a broken flow.
+ */
+function EnrolmentQr({ svg, uri }: { svg: string; uri: string }) {
+  const box: React.CSSProperties = {
+    width: 132, height: 132, flexShrink: 0,
+    border: '1px solid var(--border-hairline)', borderRadius: 'var(--radius-sm)',
+    padding: 6,
+    // A QR needs a light quiet zone to scan; --surface-card is the token that
+    // stays light in both themes here.
+    background: 'var(--surface-card)',
+  };
+
+  if (!svg) {
+    return (
+      <div
+        role="img"
+        aria-label="No QR code was returned. Use the setup key below instead."
+        style={{ ...box, display: 'grid', placeItems: 'center' }}
+      >
+        <span className="caption">Use the setup key</span>
+      </div>
+    );
+  }
+
+  // GoTrue returns either raw SVG markup or a data: URI, depending on version.
+  const markup = svg.trimStart().startsWith('<')
+    ? svg
+    : `<img src="${svg}" alt="" width="118" height="118" />`;
+  void uri;
 
   return (
     <div
       role="img"
-      aria-label="Placeholder QR code for authenticator enrolment. Use the setup key instead."
-      style={{
-        width: 132, height: 132, flexShrink: 0,
-        display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)',
-        border: '1px solid var(--border-hairline)', borderRadius: 'var(--radius-sm)',
-        padding: 6, background: '#fff',
-      }}
-    >
-      {cells.map((on, i) => (
-        <span key={i} style={{ background: on ? 'var(--orbit-navy-900)' : 'transparent' }} />
-      ))}
-    </div>
+      aria-label="QR code for authenticator enrolment. Scan it, or use the setup key beside it."
+      style={box}
+      dangerouslySetInnerHTML={{ __html: markup }}
+    />
   );
 }
 

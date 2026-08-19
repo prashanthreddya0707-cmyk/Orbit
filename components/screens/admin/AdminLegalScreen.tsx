@@ -10,6 +10,7 @@ import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
 import { useOrbitQuery } from '@/lib/state/use-orbit-query';
 import { qk } from '@/lib/state/queries';
+import { useAction } from '@/lib/state/use-action';
 import { useToast } from '@/lib/state/toast';
 import * as legalApi from '@/lib/data/legal';
 import * as adminApi from '@/lib/data/admin';
@@ -30,6 +31,7 @@ export function AdminLegalScreen({ onNavigate }: { onNavigate: (path: string) =>
   const doc = useOrbitQuery(qk.legalDoc(tab), () => legalApi.getPublishedDocument(tab));
   const versions = useOrbitQuery(qk.legalVersions(tab), () => legalApi.listVersions(tab));
   const kpis = useOrbitQuery(qk.adminKpis(), () => adminApi.getPlatformKpis());
+  const act = useAction();
 
   const [body, setBody] = React.useState('');
   const [errors, setErrors] = React.useState<Record<string, string>>({});

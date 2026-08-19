@@ -13,6 +13,7 @@ import { ScreenStates } from '@/components/states';
 import { useOrbitQuery } from '@/lib/state/use-orbit-query';
 import { qk } from '@/lib/state/queries';
 import { useInvalidate } from '@/lib/state/use-orbit-query';
+import { useAction } from '@/lib/state/use-action';
 import { useToast } from '@/lib/state/toast';
 import * as tasksApi from '@/lib/data/tasks';
 import { fieldErrors, taskSchema } from '@/lib/schemas';
@@ -30,6 +31,7 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
   const { showToast } = useToast();
   const tasks = useOrbitQuery(qk.tasksOn(today()), () => tasksApi.listTasks(today()));
   const invalidate = useInvalidate();
+  const act = useAction();
   const [addOpen, setAddOpen] = React.useState(false);
   const [focusTask, setFocusTask] = React.useState<TasksRow | null>(null);
 
@@ -39,7 +41,7 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
   const percent = list.length ? (done.length / list.length) * 100 : 0;
   const nowMinutes = new Date().getHours() * 60 + new Date().getMinutes();
 
-  const toggle = async (id: string) => {
+  const toggle = (id: string) => act(async () => {
     const task = list.find((t) => t.id === id);
     if (!task) return;
     if (task.status === 'done') {
@@ -53,7 +55,7 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
     // that metric — so the score the ring shows is no longer current. Neither
     // number is recomputed here; the server owns both and is asked again.
     await invalidate(qk.tasks(), qk.wellness(), qk.notifications());
-  };
+  });
 
   return (
     <ScreenStates
@@ -94,21 +96,21 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
                     nowMinutes={nowMinutes}
                     onToggle={toggle}
                     onStartFocus={(id) => setFocusTask(list.find((t) => t.id === id) ?? null)}
-                    onReschedule={async (id) => {
+                    onReschedule={(id) => act(async () => {
                       await tasksApi.rescheduleTask(id, '16:00:00');
                       await invalidate(qk.tasks());
                       showToast('Task rescheduled to 4:00 PM.');
-                    }}
-                    onMoveToTomorrow={async (id) => {
+                    })}
+                    onMoveToTomorrow={(id) => act(async () => {
                       await tasksApi.moveTaskToTomorrow(id);
                       await invalidate(qk.tasks());
                       showToast('Moved to tomorrow.');
-                    }}
-                    onDelete={async (id) => {
+                    })}
+                    onDelete={(id) => act(async () => {
                       await tasksApi.deleteTask(id);
                       await invalidate(qk.tasks());
                       showToast('Task deleted.');
-                    }}
+                    })}
                   />
                 ))}
               </ul>
@@ -133,11 +135,11 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
       <AddTaskModal
         open={addOpen}
         onClose={() => setAddOpen(false)}
-        onCreated={async (title) => {
+        onCreated={(title) => act(async () => {
           setAddOpen(false);
           await invalidate(qk.tasks());
           showToast(`${title} added to today's plan.`);
-        }}
+        })}
       />
 
       <FocusTimerModal task={focusTask} onClose={() => setFocusTask(null)} />

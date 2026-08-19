@@ -74,6 +74,14 @@ export async function resetAuthUsers(): Promise<void> {
   });
 }
 
+/**
+ * Creates the three accounts and fills every table.
+ *
+ * Used by suites that want a completely clean slate. Suites that re-seed between
+ * many tests should call this once and then `reseedData` per test — recreating
+ * the auth users each time is by far the slowest part, and nothing in the app
+ * depends on their ids changing.
+ */
 export async function seedWorld(): Promise<SeededWorld> {
   await resetAuthUsers();
   await resetWorldTables();
@@ -86,6 +94,24 @@ export async function seedWorld(): Promise<SeededWorld> {
   const studentId = await createAccount(studentEmail, STUDENT_PASSWORD, 'Ananya Rao');
   const adminId = await createAccount(adminEmail, ADMIN_PASSWORD, 'Orbit Admin');
   const otherId = await createAccount(otherEmail, STUDENT_PASSWORD, 'Rohit Menon');
+
+  return seedDataFor({ studentId, studentEmail, adminId, adminEmail, otherId, otherEmail });
+}
+
+/** Wipes the data tables and refills them for accounts that already exist. */
+export async function reseedData(world: SeededWorld): Promise<SeededWorld> {
+  await resetWorldTables();
+  return seedDataFor(world);
+}
+
+interface Accounts {
+  studentId: string; studentEmail: string;
+  adminId: string; adminEmail: string;
+  otherId: string; otherEmail: string;
+}
+
+async function seedDataFor(accounts: Accounts): Promise<SeededWorld> {
+  const { studentId, studentEmail, adminId, adminEmail, otherId, otherEmail } = accounts;
 
   // profiles.role is protected by a trigger that refuses client updates, which
   // is exactly the behaviour a test asserts elsewhere. Promoting the admin is
@@ -162,10 +188,14 @@ export async function seedWorld(): Promise<SeededWorld> {
     user_id: studentId, entry_date: day(i - (history.length - 1)),
     sleep_hours: sleep, water_glasses: water, exercise_minutes: exercise, steps,
   })));
+  // Upsert, not insert. `getWellnessGoals()` writes this row on first read if it
+  // is missing, so a request still in flight from a previous test can land after
+  // the truncate and before this line — which is a real thing the app does, not
+  // a test artefact.
   await insert(svc, 'wellness_goals', [{
     user_id: studentId, sleep_goal_hours: 8, water_goal_glasses: 8,
     exercise_goal_minutes: 30, steps_goal: 8000,
-  }]);
+  }], 'user_id');
 
   // --- AI reviews and one chat exchange ------------------------------------
   const reviews = await insert(svc, 'ai_reviews', [
@@ -208,7 +238,7 @@ export async function seedWorld(): Promise<SeededWorld> {
   await insert(svc, 'parent_accountability_settings', [{
     user_id: studentId, enabled: true, parent_name: 'Meera Rao', parent_phone: '+919876543210',
     priority_threshold: 'high_only', grace_period: '30_min', daily_alert_cap: 3,
-  }]);
+  }], 'user_id');
   await insert(svc, 'parent_alerts', [{
     user_id: studentId, task_id: highPriority.id, status: 'pending',
     grace_expires_at: iso(new Date(Date.now() + 20 * 60_000)),
@@ -292,11 +322,15 @@ export async function seedWorld(): Promise<SeededWorld> {
 
 async function insert(
   client: SupabaseClient, table: string, rows: Record<string, unknown>[],
+  onConflict?: string,
 ): Promise<{ id: string }[]> {
   if (rows.length === 0) return [];
   // `select()` rather than `select('id')`: several of these tables are keyed by
   // user_id and have no id column at all.
-  const { data, error } = await client.from(table).insert(rows).select();
+  const query = onConflict
+    ? client.from(table).upsert(rows, { onConflict }).select()
+    : client.from(table).insert(rows).select();
+  const { data, error } = await query;
   if (error) throw new Error(`seed ${table}: ${error.message}`);
   return (data ?? []) as { id: string }[];
 }

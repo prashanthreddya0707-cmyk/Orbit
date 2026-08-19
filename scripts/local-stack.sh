@@ -49,6 +49,10 @@ start_cluster() {
     chown postgres:postgres "${PGDATA}" 2>/dev/null || true
     chmod 700 "${PGDATA}"
     su postgres -c "${PGBIN}/initdb -D ${PGDATA} -U postgres --auth=trust -E UTF8" >/dev/null
+    # Realtime consumes a logical replication slot on the supabase_realtime
+    # publication, so the WAL has to carry row images. Without this the
+    # publication exists but emits nothing, which is the quiet failure mode.
+    echo "wal_level = logical" >> "${PGDATA}/postgresql.conf"
   fi
   su postgres -c "${PGBIN}/pg_ctl -D ${PGDATA} -o '-p ${PGPORT} -k /tmp' -l ${PGDATA}/server.log start" >/dev/null
   for _ in $(seq 1 30); do

@@ -10,6 +10,7 @@ import { ScreenStates } from '@/components/states';
 import { useOrbitQuery } from '@/lib/state/use-orbit-query';
 import { qk } from '@/lib/state/queries';
 import { useInvalidate } from '@/lib/state/use-orbit-query';
+import { useAction } from '@/lib/state/use-action';
 import { useToast } from '@/lib/state/toast';
 import * as notificationsApi from '@/lib/data/notifications';
 import type { NotificationsRow } from '@/lib/types/database';
@@ -37,6 +38,7 @@ export function NotificationsScreen({ onNavigate }: { onNavigate: (path: string)
   const notifications = useOrbitQuery(qk.notifications(), () => notificationsApi.listNotifications());
   const alerts = useOrbitQuery(qk.parentAlerts(), () => notificationsApi.listParentAlerts());
   const invalidate = useInvalidate();
+  const act = useAction();
 
   const list = notifications.data ?? [];
   const unread = list.filter((n) => !n.read);
@@ -65,11 +67,11 @@ export function NotificationsScreen({ onNavigate }: { onNavigate: (path: string)
                 variant="secondary"
                 iconLeft={<CheckCheck size={16} />}
                 disabled={unread.length === 0}
-                onClick={async () => {
+                onClick={() => act(async () => {
                   const n = await notificationsApi.markAllRead();
                   await invalidate(qk.notifications());
                   showToast(`${n} notification${n === 1 ? '' : 's'} marked as read.`);
-                }}
+                })}
               >
                 Mark all as read
               </Button>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { renderScreen, noop } from './harness';
 import { PlannerScreen, FocusTimerModal } from '@/components/screens/user/PlannerScreen';
@@ -8,12 +8,48 @@ import { SetupScreen } from '@/components/screens/user/SetupScreen';
 import { AdminLoginScreen } from '@/components/screens/admin/AdminLoginScreen';
 import { ProfileScreen } from '@/components/screens/user/ProfileScreen';
 import { WellnessScreen } from '@/components/screens/user/WellnessScreen';
-import { db } from '@/lib/data/store';
-import { FIXTURE_TOTP_CODE } from '@/lib/data/auth';
+import { withDb } from '../integration/stack';
+import { totp } from '../integration/totp';
+import { asAdminAal1, asFreshAdmin, asStudent, currentWorld, setUpWorld } from './world';
+import { ADMIN_PASSWORD } from '../integration/seed';
 import { PARENT_CONTACT_REQUIRED_COPY } from '@/lib/schemas';
 import type { TasksRow } from '@/lib/types/database';
 
-// §8.4 — the interactions and flows the brief calls out by name.
+// §8.4 — the interactions and flows the brief calls out by name, now driven
+// against the real stack rather than the fixture store Phase 2 used. The
+// assertions did not have to be weakened for the swap: what used to be a read
+// of an in-memory object is now a read of the database that actually decided it.
+
+beforeAll(setUpWorld, 120_000);
+beforeEach(async () => { await asStudent(); });
+
+/** The current streak for one of the seeded routines, straight from Postgres. */
+async function streakOf(name: string): Promise<number> {
+  const [row] = await withDb(async (db) =>
+    (await db.query(
+      'select current_streak from public.routines where user_id = $1 and name = $2',
+      [currentWorld().studentId, name],
+    )).rows);
+  return Number(row.current_streak);
+}
+
+async function instanceStatuses(): Promise<{ status: string; resolved_at: string | null }[]> {
+  return withDb(async (db) =>
+    (await db.query(
+      'select status, resolved_at from public.routine_instances where user_id = $1',
+      [currentWorld().studentId],
+    )).rows);
+}
+
+async function waterGlassesToday(): Promise<number> {
+  const [row] = await withDb(async (db) =>
+    (await db.query(
+      `select water_glasses from public.wellness_entries
+        where user_id = $1 and entry_date = current_date`,
+      [currentWorld().studentId],
+    )).rows);
+  return Number(row?.water_glasses ?? 0);
+}
 
 describe('Smart Daily Planner', () => {
   it('completing a task advances the progress bar and moves it to the completed group', async () => {
@@ -147,52 +183,53 @@ describe('Routine recovery actions', () => {
   it('Skip Today does not reduce the displayed streak', async () => {
     const { user } = await openRecovery();
 
-    // "8 hrs sleep" is pending today in the fixture, with a streak of 4.
-    const before = db().routines.find((r) => r.name === '8 hrs sleep')!.current_streak;
+    // "8 hrs sleep" is pending today with a streak of 4.
+    const before = await streakOf('8 hrs sleep');
     expect(before).toBe(4);
 
     await user.click(within(rowFor('8 hrs sleep')).getByRole('button', { name: 'Skip today' }));
 
-    await waitFor(() => {
-      const after = db().routines.find((r) => r.name === '8 hrs sleep')!.current_streak;
-      expect(after).toBe(before);
+    await waitFor(async () => {
+      expect(await streakOf('8 hrs sleep')).toBe(before);
     });
   });
 
   it('Do Later leaves the instance unresolved and the streak untouched', async () => {
     const { user } = await openRecovery();
-    const before = db().routines.find((r) => r.name === '8 hrs sleep')!.current_streak;
+    const before = await streakOf('8 hrs sleep');
 
     await user.click(within(rowFor('8 hrs sleep')).getByRole('button', { name: 'Do later' }));
 
-    await waitFor(() => {
-      const instance = db().routine_instances.find((i) => i.status === 'do_later');
+    await waitFor(async () => {
+      const instance = (await instanceStatuses()).find((i) => i.status === 'do_later');
       expect(instance).toBeDefined();
       expect(instance!.resolved_at).toBeNull();
-      expect(db().routines.find((r) => r.name === '8 hrs sleep')!.current_streak).toBe(before);
+      expect(await streakOf('8 hrs sleep')).toBe(before);
     });
   });
 
   it('Reschedule leaves the streak untouched', async () => {
     const { user } = await openRecovery();
-    const before = db().routines.find((r) => r.name === '8 hrs sleep')!.current_streak;
+    const before = await streakOf('8 hrs sleep');
 
     await user.click(within(rowFor('8 hrs sleep')).getByRole('button', { name: 'Reschedule' }));
 
-    await waitFor(() => {
-      expect(db().routine_instances.some((i) => i.status === 'rescheduled')).toBe(true);
-      expect(db().routines.find((r) => r.name === '8 hrs sleep')!.current_streak).toBe(before);
+    await waitFor(async () => {
+      expect((await instanceStatuses()).some((i) => i.status === 'rescheduled')).toBe(true);
+      expect(await streakOf('8 hrs sleep')).toBe(before);
     });
   });
 
   it('Complete increases the streak and raises the best', async () => {
     const { user } = await openRecovery();
-    const before = db().routines.find((r) => r.name === '8 hrs sleep')!.current_streak;
+    const before = await streakOf('8 hrs sleep');
 
     await user.click(within(rowFor('8 hrs sleep')).getByRole('button', { name: 'Complete' }));
 
-    await waitFor(() => {
-      expect(db().routines.find((r) => r.name === '8 hrs sleep')!.current_streak).toBe(before + 1);
+    // The new streak is whatever resolve_routine_instance() computed; nothing
+    // here recalculates it.
+    await waitFor(async () => {
+      expect(await streakOf('8 hrs sleep')).toBe(before + 1);
     });
   });
 
@@ -254,6 +291,10 @@ describe('Guided setup', () => {
 });
 
 describe('Admin login lockout', () => {
+  // These drive the real admin account through real GoTrue, so they start from
+  // a signed-out client rather than the student one.
+  beforeEach(async () => { await asAdminAal1(); });
+
   it('counts down to "one attempt left" and then locks out', async () => {
     const { user } = renderScreen(<AdminLoginScreen onSuccess={noop} />, { session: null });
 
@@ -262,7 +303,7 @@ describe('Admin login lockout', () => {
 
     const attempt = async () => {
       await user.clear(email);
-      await user.type(email, 'admin.test@orbit.dev');
+      await user.type(email, currentWorld().adminEmail);
       await user.clear(password);
       await user.type(password, 'wrong-password');
       await user.click(screen.getByRole('button', { name: 'Continue' }));
@@ -289,35 +330,50 @@ describe('Admin login lockout', () => {
   it('reaches the TOTP step on a correct password, and admin data only after the code', async () => {
     const { user } = renderScreen(<AdminLoginScreen onSuccess={noop} />, { session: null });
 
-    await user.type(screen.getByLabelText('Admin email'), 'admin.test@orbit.dev');
-    await user.type(screen.getByLabelText('Password'), 'orbit-admin-password');
+    await user.type(screen.getByLabelText('Admin email'), currentWorld().adminEmail);
+    await user.type(screen.getByLabelText('Password'), ADMIN_PASSWORD);
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 
     // Step 2 is a distinct state, not a redirect straight to the dashboard.
     expect(await screen.findByText('Enter your 6-digit code')).toBeInTheDocument();
+
+    // Enrol through the screen so there is a real factor to challenge.
+    await user.click(screen.getByRole('button', { name: /haven't set up an authenticator/ }));
+    const secret = (await screen.findByText(/^[A-Z2-7]{16,}$/)).textContent!;
+    await user.click(screen.getByRole('button', { name: /I've added it/ }));
 
     await user.type(screen.getByLabelText('Authenticator code'), '000000');
     await user.click(screen.getByRole('button', { name: 'Verify and continue' }));
     expect(await screen.findByText(/Codes refresh every 30 seconds/)).toBeInTheDocument();
 
     await user.clear(screen.getByLabelText('Authenticator code'));
-    await user.type(screen.getByLabelText('Authenticator code'), FIXTURE_TOTP_CODE);
+    await user.type(screen.getByLabelText('Authenticator code'), totp(secret));
     await user.click(screen.getByRole('button', { name: 'Verify and continue' }));
 
     expect(await screen.findByText('Signed in to the console')).toBeInTheDocument();
   });
 
-  it('offers TOTP enrolment with a secret and a QR placeholder', async () => {
+  it('offers TOTP enrolment with a real secret and a real QR', async () => {
+    // A brand-new admin: GoTrue refuses a second enrolment below aal2, so an
+    // account that has already verified a factor legitimately no longer offers
+    // this path.
+    const fresh = await asFreshAdmin();
     const { user } = renderScreen(<AdminLoginScreen onSuccess={noop} />, { session: null });
 
-    await user.type(screen.getByLabelText('Admin email'), 'admin.test@orbit.dev');
-    await user.type(screen.getByLabelText('Password'), 'orbit-admin-password');
+    await user.type(screen.getByLabelText('Admin email'), fresh.email);
+    await user.type(screen.getByLabelText('Password'), fresh.password);
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await user.click(await screen.findByRole('button', { name: /haven't set up an authenticator/ }));
 
     expect(await screen.findByText('Set up two-factor')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: /Placeholder QR code/ })).toBeInTheDocument();
-    expect(screen.getByText('MQANMSZPWKP455YK4ALBQIBXFIJHMAQT')).toBeInTheDocument();
+
+    // Phase 3 replaced Phase 2's drawn placeholder with the QR the Auth server
+    // actually returns, so this asserts a real one is on screen.
+    expect(screen.getByRole('img', { name: /QR code for authenticator enrolment/ }))
+      .toBeInTheDocument();
+
+    // A real base32 secret, not the fixed fixture string.
+    expect(screen.getByText(/^[A-Z2-7]{16,}$/)).toBeInTheDocument();
   });
 });
 
@@ -364,11 +420,11 @@ describe('Wellness logging', () => {
     const { user } = renderScreen(<WellnessScreen onNavigate={noop} />);
     await screen.findByText("What's affecting you today?");
 
-    const before = db().wellness_entries.at(-1)!.water_glasses;
+    const before = await waterGlassesToday();
     await user.click(screen.getByRole('button', { name: '+1 glass' }));
 
-    await waitFor(() => {
-      expect(db().wellness_entries.at(-1)!.water_glasses).toBe(before + 1);
+    await waitFor(async () => {
+      expect(await waterGlassesToday()).toBe(before + 1);
     });
   });
 });

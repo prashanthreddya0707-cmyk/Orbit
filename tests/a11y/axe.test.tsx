@@ -1,9 +1,10 @@
 import React from 'react';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 import * as matchers from 'vitest-axe/matchers';
 import { expect as vitestExpect } from 'vitest';
 import { renderScreen, ADMIN_SESSION, noop } from '../ui/harness';
+import { asAdmin, asStudent, setUpWorld } from '../ui/world';
 
 import { LandingScreen } from '@/components/screens/user/LandingScreen';
 import { SignUpScreen } from '@/components/screens/user/SignUpScreen';
@@ -63,6 +64,9 @@ const SCREENS: [string, React.ReactElement, { session?: unknown }?][] = [
 ];
 
 describe('accessibility scan', () => {
+  beforeAll(setUpWorld, 120_000);
+  beforeEach(async () => { await asStudent(); });
+
   it('covers all 22 screens', () => {
     expect(SCREENS).toHaveLength(22);
   });

@@ -11,6 +11,7 @@ import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
 import { useOrbitQuery } from '@/lib/state/use-orbit-query';
 import { qk } from '@/lib/state/queries';
+import { useAction } from '@/lib/state/use-action';
 import { useToast } from '@/lib/state/toast';
 import * as adminApi from '@/lib/data/admin';
 import { apiKeySchema, fieldErrors } from '@/lib/schemas';
@@ -35,6 +36,7 @@ const STATUS_CHIP: Record<ApiKeyStatus, 'done' | 'planned' | 'break'> = {
 export function AdminKeysScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { showToast } = useToast();
   const keys = useOrbitQuery(qk.adminApiKeys(), () => adminApi.listApiKeys());
+  const act = useAction();
   const [addOpen, setAddOpen] = React.useState(false);
   const [confirmRemove, setConfirmRemove] = React.useState<adminApi.AdminApiKeyPublic | null>(null);
 
@@ -115,13 +117,13 @@ export function AdminKeysScreen({ onNavigate }: { onNavigate: (path: string) => 
       <ConfirmDialog
         open={confirmRemove !== null}
         onClose={() => setConfirmRemove(null)}
-        onConfirm={async () => {
+        onConfirm={() => act(async () => {
           const key = confirmRemove!;
           setConfirmRemove(null);
           await adminApi.removeApiKey(key.id);
           showToast(`${key.name} removed.`);
           keys.reload();
-        }}
+        })}
         title="Remove this key?"
         description={
           confirmRemove?.status === 'connected'

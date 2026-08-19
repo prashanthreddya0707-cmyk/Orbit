@@ -7,8 +7,8 @@
  * builds an ordinary `@supabase/supabase-js` client pointed at a real URL, and
  * mints the two keys a hosted project would have issued.
  */
+import { createHmac } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { SignJWT } from 'jose';
 import { Client as PgClient } from 'pg';
 
 export const STACK_URL = process.env.ORBIT_STACK_URL ?? 'http://127.0.0.1:54321';
@@ -17,20 +17,30 @@ export const STACK_DB_URL =
 const JWT_SECRET =
   process.env.ORBIT_STACK_JWT_SECRET ?? 'orbit-local-stack-jwt-secret-value-32b';
 
-const secret = new TextEncoder().encode(JWT_SECRET);
-
 /**
  * A hosted project's anon and service_role "API keys" are just JWTs carrying a
  * `role` claim, signed with the project's JWT secret. These are the same thing
  * for the local stack — which is why PostgREST accepts them without any special
  * casing anywhere.
+ *
+ * Signed with node:crypto rather than a JWT library on purpose. These suites run
+ * under both the node and jsdom environments, and a library that encodes its
+ * payload with the ambient TextEncoder produces a jsdom-realm Uint8Array that
+ * its own `instanceof` check then rejects. HS256 is an HMAC over two base64url
+ * segments; doing it directly sidesteps the realm entirely.
  */
+function b64url(input: string | Buffer): string {
+  return Buffer.from(input as never).toString('base64url');
+}
+
 async function roleKey(role: 'anon' | 'service_role'): Promise<string> {
-  return new SignJWT({ role })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setIssuedAt()
-    .setExpirationTime('2h')
-    .sign(secret);
+  const now = Math.floor(Date.now() / 1000);
+  const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const payload = b64url(JSON.stringify({ role, iat: now, exp: now + 7200 }));
+  const signature = createHmac('sha256', JWT_SECRET)
+    .update(`${header}.${payload}`)
+    .digest('base64url');
+  return `${header}.${payload}.${signature}`;
 }
 
 let anonKeyCache: string | undefined;

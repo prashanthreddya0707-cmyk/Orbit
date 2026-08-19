@@ -1,7 +1,8 @@
 import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { renderScreen, ADMIN_SESSION, noop } from '../ui/harness';
+import { asAdmin, asStudent, setUpWorld } from '../ui/world';
 import { ConfirmDialog, Modal } from '@/components/core/Modal';
 import { Button } from '@/components/core/Button';
 import { PlannerScreen } from '@/components/screens/user/PlannerScreen';
@@ -120,6 +121,10 @@ describe('Modal keyboard behaviour', () => {
  * Each real dialog in the product, opened and closed with the keyboard alone.
  */
 describe('product dialogs, keyboard only', () => {
+  // These render real screens, so they need real rows behind them.
+  beforeAll(setUpWorld, 120_000);
+  beforeEach(async () => { await asStudent(); });
+
   const openWithKeyboard = async (
     user: ReturnType<typeof renderScreen>['user'],
     triggerName: string | RegExp,
@@ -169,6 +174,7 @@ describe('product dialogs, keyboard only', () => {
   });
 
   it('Block user confirmation', async () => {
+    await asAdmin();
     const { user } = renderScreen(<AdminUsersScreen onNavigate={noop} />, { session: ADMIN_SESSION });
     await screen.findByText('Rohit Menon');
 
@@ -184,6 +190,7 @@ describe('product dialogs, keyboard only', () => {
   });
 
   it('Remove API key confirmation', async () => {
+    await asAdmin();
     const { user } = renderScreen(<AdminKeysScreen onNavigate={noop} />, { session: ADMIN_SESSION });
     await screen.findByText('AI provider keys');
 
@@ -199,6 +206,7 @@ describe('product dialogs, keyboard only', () => {
   });
 
   it('Delete command confirmation', async () => {
+    await asAdmin();
     const { user } = renderScreen(<AdminCommandsScreen onNavigate={noop} />, { session: ADMIN_SESSION });
     await screen.findByText('Telegram commands');
 
@@ -214,6 +222,7 @@ describe('product dialogs, keyboard only', () => {
   });
 
   it('Publish document confirmation', async () => {
+    await asAdmin();
     const { user } = renderScreen(<AdminLegalScreen onNavigate={noop} />, { session: ADMIN_SESSION });
     await screen.findByText('Version history');
 

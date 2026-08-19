@@ -12,6 +12,7 @@ import { ScreenStates } from '@/components/states';
 import { useOrbitQuery } from '@/lib/state/use-orbit-query';
 import { qk } from '@/lib/state/queries';
 import { useInvalidate } from '@/lib/state/use-orbit-query';
+import { useAction } from '@/lib/state/use-action';
 import { useToast } from '@/lib/state/toast';
 import * as wellnessApi from '@/lib/data/wellness';
 import type { WellnessMetric } from '@/lib/types/database';
@@ -52,6 +53,7 @@ export function WellnessScreen({ onNavigate }: { onNavigate: (path: string) => v
   const insight = useOrbitQuery(qk.wellnessInsight(today()), () => wellnessApi.getWellnessInsight(today()));
   const risk = useOrbitQuery(qk.wellnessRisk(), () => wellnessApi.getWellnessRisk());
   const invalidate = useInvalidate();
+  const act = useAction();
 
   const loading = entry.loading || goals.loading || score.loading;
   const error = entry.error ?? goals.error ?? score.error;
@@ -74,7 +76,7 @@ export function WellnessScreen({ onNavigate }: { onNavigate: (path: string) => v
       : g.steps_goal;
   };
 
-  const log = async (metric: WellnessMetric, amount: number, label: string) => {
+  const log = (metric: WellnessMetric, amount: number, label: string) => act(async () => {
     await wellnessApi.logWellness(metric, amount);
     // The score is computed by wellness_score() in the database, so it is
     // refetched rather than recalculated here. `wellness-score.ts` mirrors the
@@ -83,7 +85,7 @@ export function WellnessScreen({ onNavigate }: { onNavigate: (path: string) => v
     // prevents.
     await invalidate(qk.wellness());
     showToast(`Logged ${label}.`);
-  };
+  });
 
   return (
     <ScreenStates
