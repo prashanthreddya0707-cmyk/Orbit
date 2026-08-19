@@ -5,7 +5,8 @@ import { Bot, CheckSquare, Cpu, Users } from 'lucide-react';
 import { Card } from '@/components/core/Card';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
 import * as adminApi from '@/lib/data/admin';
 import type { ActivityEventsRow } from '@/lib/types/database';
 
@@ -26,7 +27,7 @@ const GROUPS: { id: string; title: string; icon: React.ReactNode; types: string[
 ];
 
 export function AdminRealtimeScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const initial = useFixtureData(() => adminApi.listActivity(24));
+  const initial = useOrbitQuery(qk.adminActivity(24), () => adminApi.listActivity(24));
   const [live, setLive] = React.useState<ActivityEventsRow[]>([]);
 
   React.useEffect(() => {

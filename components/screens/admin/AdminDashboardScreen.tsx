@@ -7,7 +7,8 @@ import { Chip } from '@/components/core/Chip';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { StatCard } from '@/components/data/StatCard';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
 import * as adminApi from '@/lib/data/admin';
 
 /**
@@ -18,9 +19,9 @@ import * as adminApi from '@/lib/data/admin';
  * counter is a number that can disagree with reality.
  */
 export function AdminDashboardScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const kpis = useFixtureData(() => adminApi.getPlatformKpis());
-  const activity = useFixtureData(() => adminApi.listActivity(6));
-  const users = useFixtureData(() => adminApi.searchUsers(''));
+  const kpis = useOrbitQuery(qk.adminKpis(), () => adminApi.getPlatformKpis());
+  const activity = useOrbitQuery(qk.adminActivity(6), () => adminApi.listActivity(6));
+  const users = useOrbitQuery(qk.adminUsers(''), () => adminApi.searchUsers(''));
 
   const flagged = (users.data ?? []).filter((u) => u.open_reports > 0);
 

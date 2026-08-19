@@ -4,36 +4,44 @@ import React, { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ErrorBoundary } from '@/components/app/ErrorBoundary';
 import { ScreenStateProvider, SCREEN_STATES, type ScreenState } from '@/lib/state/screen-state';
-import { SessionProvider, STUDENT_SESSION } from '@/lib/state/session';
+import { SessionProvider } from '@/lib/state/session';
+import { QueryProvider } from '@/lib/state/query-provider';
+import { SessionTracker } from '@/lib/state/session-tracker';
 import { ToastProvider } from '@/lib/state/toast';
 
 /**
  * Application providers.
  *
- * The screen state is seeded from `?state=` so any state is shareable and
- * survives a refresh — see the note in lib/state/screen-state.tsx for why that
- * mechanism was chosen over a dev-only toggle.
+ * QueryProvider is outermost of the stateful ones because SessionProvider now
+ * clears the query cache on sign-out — it needs a client above it.
  *
- * The session starts populated because Phase 2 has no real auth to sit behind;
- * the login and admin screens still drive the real session transitions, and the
- * route guards read the same state they will in Phase 3.
+ * The session no longer starts populated. Phase 3 restores it from the real
+ * Supabase auth cookie, so a hard reload lands the user back where they were and
+ * a signed-out visitor sees the login screen, both for real.
  */
 function ProvidersInner({ children }: { children: React.ReactNode }) {
   const params = useSearchParams();
-  const requested = params.get('state');
+
+  // The `?state=` switcher is a development tool for exercising the five screen
+  // states, not a feature. In production the parameter is ignored entirely, so a
+  // shared link cannot put somebody else's app into a fake error state.
+  const requested = process.env.NODE_ENV === 'production' ? null : params.get('state');
   const initialState: ScreenState =
     requested && (SCREEN_STATES as readonly string[]).includes(requested)
       ? (requested as ScreenState)
       : 'default';
 
   return (
-    <ScreenStateProvider initialState={initialState}>
-      <SessionProvider initialSession={STUDENT_SESSION} initialOnboarded>
-        <ToastProvider>
-          <ErrorBoundary>{children}</ErrorBoundary>
-        </ToastProvider>
-      </SessionProvider>
-    </ScreenStateProvider>
+    <QueryProvider>
+      <ScreenStateProvider initialState={initialState}>
+        <SessionProvider>
+          <ToastProvider>
+            <SessionTracker />
+            <ErrorBoundary>{children}</ErrorBoundary>
+          </ToastProvider>
+        </SessionProvider>
+      </ScreenStateProvider>
+    </QueryProvider>
   );
 }
 

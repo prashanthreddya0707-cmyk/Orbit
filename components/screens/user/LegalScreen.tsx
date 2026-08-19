@@ -5,7 +5,8 @@ import { Card } from '@/components/core/Card';
 import { TabPanel, Tabs } from '@/components/core/Tabs';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
 import * as legalApi from '@/lib/data/legal';
 import type { LegalDocType } from '@/lib/types/database';
 
@@ -17,7 +18,7 @@ import type { LegalDocType } from '@/lib/types/database';
  */
 export function LegalScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [tab, setTab] = React.useState<LegalDocType>('terms');
-  const doc = useFixtureData(() => legalApi.getPublishedDocument(tab), [tab]);
+  const doc = useOrbitQuery(qk.legalDoc(tab), () => legalApi.getPublishedDocument(tab));
 
   return (
     <ScreenStates

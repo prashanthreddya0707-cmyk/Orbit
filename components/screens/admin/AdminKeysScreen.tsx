@@ -9,7 +9,8 @@ import { Field } from '@/components/core/Field';
 import { ConfirmDialog, Modal } from '@/components/core/Modal';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
 import { useToast } from '@/lib/state/toast';
 import * as adminApi from '@/lib/data/admin';
 import { apiKeySchema, fieldErrors } from '@/lib/schemas';
@@ -33,7 +34,7 @@ const STATUS_CHIP: Record<ApiKeyStatus, 'done' | 'planned' | 'break'> = {
  */
 export function AdminKeysScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { showToast } = useToast();
-  const keys = useFixtureData(() => adminApi.listApiKeys());
+  const keys = useOrbitQuery(qk.adminApiKeys(), () => adminApi.listApiKeys());
   const [addOpen, setAddOpen] = React.useState(false);
   const [confirmRemove, setConfirmRemove] = React.useState<adminApi.AdminApiKeyPublic | null>(null);
 

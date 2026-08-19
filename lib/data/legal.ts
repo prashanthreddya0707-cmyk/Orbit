@@ -1,47 +1,49 @@
 import type { LegalDocType, LegalDocumentsRow } from '@/lib/types/database';
-import { db, notifyChanged, nowISO } from './store';
-import { fixtureId, FIXTURE_ADMIN_ID } from './ids';
-import { resolveFixture } from './latency';
+import { DataError, NotFoundError, supabase, unwrap, unwrapMaybe } from '@/lib/supabase/client';
 
 /**
  * Terms and Privacy.
  *
- * PHASE 3 MAP
- *   getPublishedDocument -> supabase.from('legal_documents').select('*').eq('doc_type', t).eq('is_published', true).single()
- *                           (readable by anon — the RLS policy is split so logged-out
- *                            visitors can read the published row)
- *   listVersions         -> supabase.from('legal_documents').select('*').eq('doc_type', t)  [admin only]
- *   publishDocument      -> supabase.rpc('publish_legal_document', { p_doc_type, p_body })
- *                           which archives the current version in the same transaction
+ * The published row is readable by anon — the RLS policy is split precisely so a
+ * logged-out visitor can read the current Terms, which is the one thing on the
+ * platform that legally has to be readable before you sign up.
  */
 
 export async function getPublishedDocument(docType: LegalDocType): Promise<LegalDocumentsRow | null> {
-  const row = db().legal_documents.find((d) => d.doc_type === docType && d.is_published) ?? null;
-  return resolveFixture(row, null);
+  return unwrapMaybe<LegalDocumentsRow>(
+    await supabase()
+      .from('legal_documents')
+      .select('*')
+      .eq('doc_type', docType)
+      .eq('is_published', true)
+      .maybeSingle(),
+    'That document',
+  );
 }
 
+/** Version history — admin only, enforced by the policy rather than by this call. */
 export async function listVersions(docType: LegalDocType): Promise<LegalDocumentsRow[]> {
-  const rows = db()
-    .legal_documents.filter((d) => d.doc_type === docType)
-    .sort((a, b) => b.version - a.version);
-  return resolveFixture(rows, []);
+  return unwrap<LegalDocumentsRow[]>(
+    await supabase()
+      .from('legal_documents')
+      .select('*')
+      .eq('doc_type', docType)
+      .order('version', { ascending: false }),
+    'Those document versions',
+  );
 }
 
 export async function publishDocument(
   docType: LegalDocType,
   body: string,
 ): Promise<LegalDocumentsRow> {
-  const store = db();
-  const previous = store.legal_documents.filter((d) => d.doc_type === docType);
-  previous.forEach((d) => { d.is_published = false; });
-
-  const version = previous.reduce((max, d) => Math.max(max, d.version), 0) + 1;
-  const row: LegalDocumentsRow = {
-    id: fixtureId('legl'), doc_type: docType, version, body,
-    is_published: true, published_at: nowISO(), published_by: FIXTURE_ADMIN_ID,
-    created_at: nowISO(),
-  };
-  store.legal_documents.push(row);
-  notifyChanged();
-  return resolveFixture(row);
+  // The RPC archives the current version and publishes the new one in a single
+  // transaction. Doing it as two client-side writes would leave a window with
+  // either no published Terms or two.
+  const { data, error } = await supabase().rpc('publish_legal_document', {
+    p_doc_type: docType, p_body: body,
+  });
+  if (error) throw new DataError(error.message, error.code ?? null);
+  if (!data) throw new NotFoundError('That document');
+  return data as LegalDocumentsRow;
 }

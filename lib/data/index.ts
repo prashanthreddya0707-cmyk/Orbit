@@ -2,10 +2,9 @@
  * The data layer.
  *
  * Every screen reads and writes through these modules and never through an
- * inline array of its own, which is what makes the Phase 3 swap mechanical:
- * each function's body is replaced with a Supabase call while its signature,
- * its return shape and every caller stay exactly as they are. The `PHASE 3 MAP`
- * comment at the top of each module names the precise RPC, table or view.
+ * inline query of its own. Phase 3 replaced each fixture body with the real
+ * Supabase call while every signature, return shape and caller stayed as it was
+ * — which is what made the swap mechanical rather than a rewrite.
  */
 export * as auth from './auth';
 export * as tasks from './tasks';
@@ -18,9 +17,10 @@ export * as telegram from './telegram';
 export * as legal from './legal';
 export * as admin from './admin';
 
-export { setForcedState, getForcedState, FixtureError, type ForcedState } from './latency';
-export { resetStore, subscribe, db } from './store';
-export { FIXTURE_USER_ID, FIXTURE_ADMIN_ID } from './ids';
+export {
+  DataError, NotFoundError, PermissionDeniedError, setDataClient, supabase,
+} from '@/lib/supabase/client';
+
 export {
   DEFAULT_WELLNESS_GOALS, metricPoints, wellnessBreakdown, evaluateWellnessRisk,
   type WellnessRisk,

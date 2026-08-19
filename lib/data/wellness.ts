@@ -1,26 +1,25 @@
 import type { WellnessEntriesRow, WellnessGoalsRow, WellnessMetric } from '@/lib/types/database';
-import { db, notifyChanged, nowISO } from './store';
-import { fixtureId, FIXTURE_USER_ID } from './ids';
-import { resolveFixture } from './latency';
+import {
+  DataError, NotFoundError, requireAffected, supabase, unwrap, unwrapMaybe,
+} from '@/lib/supabase/client';
 import { addDays, today } from '@/lib/utils/date';
 import {
-  DEFAULT_WELLNESS_GOALS, evaluateWellnessRisk, wellnessBreakdown,
+  DEFAULT_WELLNESS_GOALS, evaluateWellnessRisk,
   type WellnessBreakdown, type WellnessGoals, type WellnessRisk,
 } from './wellness-score';
 
 /**
  * Wellness.
  *
- * PHASE 3 MAP
- *   getWellnessEntry   -> supabase.from('wellness_entries').select('*').eq('entry_date', date).maybeSingle()
- *   logWellness        -> supabase.rpc('log_wellness', { p_metric, p_amount, p_date })
- *   getWellnessScore   -> supabase.rpc('wellness_score', { p_user_id, p_date })
- *   listWellnessScores -> supabase.from('wellness_scores').select('*').gte('entry_date', from)
- *   getWellnessGoals   -> supabase.from('wellness_goals').select('*').maybeSingle()
- *   updateWellnessGoals-> supabase.from('wellness_goals').upsert({...})
- *   getWellnessRisk    -> derived client-side from wellness_scores; the backend also
- *                         writes a `wellness_risk` notification, so Phase 3 may read
- *                         notifications instead. Both use the same precedence.
+ * The scoring formula lives in the database (`wellness_metric_points`, the
+ * `wellness_scores` view, `wellness_score()`), and every number this module
+ * returns comes from there. `wellness-score.ts` still exists, but only for the
+ * optimistic display path described in the Phase 3 handoff — it is not consulted
+ * here, so the two cannot silently disagree about what a real score is.
+ *
+ * `getWellnessRisk`, `getWellnessInsight` and `getOneThingToday` stay
+ * client-side: they interpret rows already fetched rather than asking the server
+ * a second question.
  */
 
 /** Mirrors a row of the `wellness_scores` view. */
@@ -34,86 +33,93 @@ export type WellnessScoreRow = WellnessBreakdown &
   };
 
 export async function getWellnessGoals(): Promise<WellnessGoalsRow> {
-  const row = db().wellness_goals.find((g) => g.user_id === FIXTURE_USER_ID);
-  if (row) return resolveFixture(row);
-  const now = nowISO();
-  const created: WellnessGoalsRow = {
-    user_id: FIXTURE_USER_ID, ...DEFAULT_WELLNESS_GOALS, created_at: now, updated_at: now,
-  };
-  db().wellness_goals.push(created);
-  return resolveFixture(created);
+  const { data: auth } = await supabase().auth.getUser();
+  if (!auth.user) throw new NotFoundError('Your session');
+
+  const existing = await unwrapMaybe<WellnessGoalsRow>(
+    await supabase().from('wellness_goals').select('*').maybeSingle(),
+    'Your wellness goals',
+  );
+  if (existing) return existing;
+
+  // No row yet means the user has never edited their goals, and the schema
+  // defaults are what every score has been computed against all along. Writing
+  // the row now makes the Goals screen editable without changing any number.
+  return unwrap<WellnessGoalsRow>(
+    await supabase()
+      .from('wellness_goals')
+      .insert({ user_id: auth.user.id, ...DEFAULT_WELLNESS_GOALS })
+      .select('*')
+      .single(),
+    'Your wellness goals',
+  );
 }
 
 export async function updateWellnessGoals(patch: Partial<WellnessGoals>): Promise<WellnessGoalsRow> {
-  const row = db().wellness_goals.find((g) => g.user_id === FIXTURE_USER_ID);
-  if (!row) throw new Error('wellness goals not found');
-  Object.assign(row, patch, { updated_at: nowISO() });
-  notifyChanged();
-  return resolveFixture(row);
+  // Ensures the row exists first, so editing goals on a fresh account updates
+  // rather than silently matching nothing.
+  const current = await getWellnessGoals();
+  const rows = unwrap<WellnessGoalsRow[]>(
+    await supabase().from('wellness_goals').update(patch).eq('user_id', current.user_id).select('*'),
+    'Your wellness goals',
+  );
+  return requireAffected(rows, 'Your wellness goals');
 }
 
 export async function getWellnessEntry(date: string = today()): Promise<WellnessEntriesRow | null> {
-  return resolveFixture(db().wellness_entries.find((w) => w.entry_date === date) ?? null, null);
+  return unwrapMaybe<WellnessEntriesRow>(
+    await supabase().from('wellness_entries').select('*').eq('entry_date', date).maybeSingle(),
+    "That day's wellness entry",
+  );
 }
 
 /**
- * Logging is an upsert against today's row, exactly as `log_wellness` is:
- * sleep replaces (it measures one night), the other three accumulate.
+ * Logging is an upsert against the given day's row, and the upsert semantics are
+ * the database's: sleep replaces (it measures one night), the other three
+ * accumulate. Doing this as an RPC rather than a client-side read-modify-write
+ * is what makes two quick taps on "+1 glass" add two glasses instead of racing.
  */
 export async function logWellness(
   metric: WellnessMetric,
   amount: number,
   date: string = today(),
 ): Promise<WellnessEntriesRow> {
-  const store = db();
-  let entry = store.wellness_entries.find((w) => w.entry_date === date);
-  if (!entry) {
-    const now = nowISO();
-    entry = {
-      id: fixtureId('well'),
-      user_id: FIXTURE_USER_ID,
-      entry_date: date,
-      sleep_hours: 0, water_glasses: 0, exercise_minutes: 0, steps: 0,
-      created_at: now, updated_at: now,
-    };
-    store.wellness_entries.push(entry);
-  }
-  if (metric === 'sleep') entry.sleep_hours = amount;
-  if (metric === 'water') entry.water_glasses += amount;
-  if (metric === 'exercise') entry.exercise_minutes += amount;
-  if (metric === 'steps') entry.steps += amount;
-  entry.updated_at = nowISO();
-  notifyChanged();
-  return resolveFixture(entry);
+  const { data, error } = await supabase().rpc('log_wellness', {
+    p_metric: metric, p_amount: amount, p_date: date,
+  });
+  if (error) throw new DataError(error.message, error.code ?? null);
+  if (!data) throw new NotFoundError("That day's wellness entry");
+  return data as WellnessEntriesRow;
 }
 
 export async function getWellnessScore(date: string = today()): Promise<number> {
-  const entry = db().wellness_entries.find((w) => w.entry_date === date) ?? null;
-  const goals = db().wellness_goals.find((g) => g.user_id === FIXTURE_USER_ID);
-  return resolveFixture(wellnessBreakdown(entry, goals ?? DEFAULT_WELLNESS_GOALS).score, 0);
+  const { data: auth } = await supabase().auth.getUser();
+  if (!auth.user) throw new NotFoundError('Your session');
+
+  const { data, error } = await supabase().rpc('wellness_score', {
+    p_user_id: auth.user.id, p_date: date,
+  });
+  if (error) throw new DataError(error.message, error.code ?? null);
+  // A day with no entry scores 0 by design, so a null here would be a bug
+  // rather than "no data" — but coercing keeps the ring rendering either way.
+  return typeof data === 'number' ? data : 0;
 }
 
 export async function listWellnessScores(
   from = addDays(today(), -6),
   to = today(),
 ): Promise<WellnessScoreRow[]> {
-  const goals = db().wellness_goals.find((g) => g.user_id === FIXTURE_USER_ID) ?? DEFAULT_WELLNESS_GOALS;
-  const rows = db()
-    .wellness_entries.filter((w) => w.entry_date >= from && w.entry_date <= to)
-    .sort((a, b) => a.entry_date.localeCompare(b.entry_date))
-    .map((w) => ({
-      entry_date: w.entry_date,
-      sleep_hours: w.sleep_hours,
-      water_glasses: w.water_glasses,
-      exercise_minutes: w.exercise_minutes,
-      steps: w.steps,
-      sleep_goal_hours: goals.sleep_goal_hours,
-      water_goal_glasses: goals.water_goal_glasses,
-      exercise_goal_minutes: goals.exercise_goal_minutes,
-      steps_goal: goals.steps_goal,
-      ...wellnessBreakdown(w, goals),
-    }));
-  return resolveFixture(rows, []);
+  return unwrap<WellnessScoreRow[]>(
+    await supabase()
+      .from('wellness_scores')
+      // One literal rather than a concatenation: supabase-js parses this string
+      // as a type to infer the row shape, and a runtime concat defeats that.
+      .select('entry_date, sleep_hours, water_glasses, exercise_minutes, steps, sleep_goal_hours, water_goal_glasses, exercise_goal_minutes, steps_goal, sleep_points, water_points, exercise_points, steps_points, score')
+      .gte('entry_date', from)
+      .lte('entry_date', to)
+      .order('entry_date', { ascending: true }),
+    'Your wellness history',
+  );
 }
 
 export async function getWellnessRisk(): Promise<WellnessRisk | null> {
@@ -138,7 +144,7 @@ export async function getWellnessRisk(): Promise<WellnessRisk | null> {
 export async function getWellnessInsight(date: string = today()): Promise<string | null> {
   const entry = await getWellnessEntry(date);
   if (!entry) return null;
-  const goals = db().wellness_goals.find((g) => g.user_id === FIXTURE_USER_ID) ?? DEFAULT_WELLNESS_GOALS;
+  const goals = await getWellnessGoals();
 
   const ratios = (
     [
@@ -164,7 +170,7 @@ export async function getWellnessInsight(date: string = today()): Promise<string
 export async function getOneThingToday(date: string = today()): Promise<string | null> {
   const entry = await getWellnessEntry(date);
   if (!entry) return null;
-  const goals = db().wellness_goals.find((g) => g.user_id === FIXTURE_USER_ID) ?? DEFAULT_WELLNESS_GOALS;
+  const goals = await getWellnessGoals();
 
   const gaps = [
     { metric: 'sleep' as const, ratio: entry.sleep_hours / goals.sleep_goal_hours,

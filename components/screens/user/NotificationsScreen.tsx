@@ -7,7 +7,9 @@ import { Card } from '@/components/core/Card';
 import { Chip } from '@/components/core/Chip';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
+import { useInvalidate } from '@/lib/state/use-orbit-query';
 import { useToast } from '@/lib/state/toast';
 import * as notificationsApi from '@/lib/data/notifications';
 import type { NotificationsRow } from '@/lib/types/database';
@@ -32,8 +34,9 @@ const TYPE_LABEL: Record<NotificationsRow['type'], string> = {
  */
 export function NotificationsScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { showToast } = useToast();
-  const notifications = useFixtureData(() => notificationsApi.listNotifications());
-  const alerts = useFixtureData(() => notificationsApi.listParentAlerts());
+  const notifications = useOrbitQuery(qk.notifications(), () => notificationsApi.listNotifications());
+  const alerts = useOrbitQuery(qk.parentAlerts(), () => notificationsApi.listParentAlerts());
+  const invalidate = useInvalidate();
 
   const list = notifications.data ?? [];
   const unread = list.filter((n) => !n.read);
@@ -64,6 +67,7 @@ export function NotificationsScreen({ onNavigate }: { onNavigate: (path: string)
                 disabled={unread.length === 0}
                 onClick={async () => {
                   const n = await notificationsApi.markAllRead();
+                  await invalidate(qk.notifications());
                   showToast(`${n} notification${n === 1 ? '' : 's'} marked as read.`);
                 }}
               >

@@ -8,7 +8,8 @@ import { ConfirmDialog } from '@/components/core/Modal';
 import { TabPanel, Tabs } from '@/components/core/Tabs';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
 import { useToast } from '@/lib/state/toast';
 import * as legalApi from '@/lib/data/legal';
 import * as adminApi from '@/lib/data/admin';
@@ -26,9 +27,9 @@ import type { LegalDocType } from '@/lib/types/database';
 export function AdminLegalScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { showToast } = useToast();
   const [tab, setTab] = React.useState<LegalDocType>('terms');
-  const doc = useFixtureData(() => legalApi.getPublishedDocument(tab), [tab]);
-  const versions = useFixtureData(() => legalApi.listVersions(tab), [tab]);
-  const kpis = useFixtureData(() => adminApi.getPlatformKpis());
+  const doc = useOrbitQuery(qk.legalDoc(tab), () => legalApi.getPublishedDocument(tab));
+  const versions = useOrbitQuery(qk.legalVersions(tab), () => legalApi.listVersions(tab));
+  const kpis = useOrbitQuery(qk.adminKpis(), () => adminApi.getPlatformKpis());
 
   const [body, setBody] = React.useState('');
   const [errors, setErrors] = React.useState<Record<string, string>>({});

@@ -8,7 +8,9 @@ import { Chip } from '@/components/core/Chip';
 import { ConfirmDialog, Modal } from '@/components/core/Modal';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
+import { useInvalidate } from '@/lib/state/use-orbit-query';
 import { useToast } from '@/lib/state/toast';
 import * as adminApi from '@/lib/data/admin';
 import type { AdminUserRow, AdminUserStatus } from '@/lib/data/admin';
@@ -31,7 +33,8 @@ const STATUS_CHIP: Record<AdminUserStatus, 'done' | 'live' | 'planned' | 'break'
 export function AdminUsersScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { showToast } = useToast();
   const [query, setQuery] = React.useState('');
-  const users = useFixtureData(() => adminApi.searchUsers(query), [query]);
+  const users = useOrbitQuery(qk.adminUsers(query), () => adminApi.searchUsers(query));
+  const invalidate = useInvalidate();
   const [selected, setSelected] = React.useState<AdminUserRow | null>(null);
   const [confirmBlock, setConfirmBlock] = React.useState<AdminUserRow | null>(null);
 
@@ -148,7 +151,8 @@ export function AdminUsersScreen({ onNavigate }: { onNavigate: (path: string) =>
               ? `${user.full_name} can sign in again.`
               : `${user.full_name} can no longer sign in. Their data is retained for 30 days.`,
           );
-          users.reload();
+          // The KPI card counts blocked users, so it is stale now too.
+          await invalidate(qk.adminUsers(query), qk.adminKpis());
         }}
         title={confirmBlock?.is_blocked ? 'Unblock this user?' : 'Block this user?'}
         description={

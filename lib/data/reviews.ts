@@ -1,90 +1,77 @@
 import type { AiChatMessagesRow, AiReviewKind, AiReviewsRow } from '@/lib/types/database';
-import { db, notifyChanged, nowISO } from './store';
-import { fixtureId, FIXTURE_USER_ID } from './ids';
-import { resolveFixture } from './latency';
+import { DataError, supabase, unwrap, unwrapMaybe } from '@/lib/supabase/client';
 
 /**
  * AI Review and the Buddy Q&A thread.
  *
- * PHASE 3 MAP
- *   getReview       -> supabase.from('ai_reviews').select('*').eq('kind', kind).order('period_start', {ascending:false}).limit(1)
- *   generateReview  -> supabase.functions.invoke('generate-ai-review', { body: { kind } })
- *   listChat        -> supabase.from('ai_chat_messages').select('*').eq('review_id', id).order('created_at')
- *   sendChatMessage -> supabase.functions.invoke('ai-buddy-chat', { body: { review_id, message } })
+ * Both writes go through Edge Functions rather than the table, because the
+ * provider key must never reach the browser and the row has to be written by the
+ * same code that called the provider. `ai_chat_messages` and `ai_reviews` are
+ * read directly — RLS scopes both to their owner.
  *
- * The scripted replies below stand in for the Edge Function. Phase 3 deletes
- * BUDDY_REPLIES entirely; nothing else about the surface changes.
+ * There is no scripted-reply fallback. If the provider is unconfigured the
+ * function answers 503 `ai_unavailable`, and the screen says so; inventing a
+ * reply locally would make an outage look like a working feature.
  */
 
 export async function getReview(kind: AiReviewKind): Promise<AiReviewsRow | null> {
-  const row = db().ai_reviews.find((r) => r.kind === kind) ?? null;
-  return resolveFixture(row, null);
+  return unwrapMaybe<AiReviewsRow>(
+    await supabase()
+      .from('ai_reviews')
+      .select('*')
+      .eq('kind', kind)
+      .order('period_start', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    'That review',
+  );
 }
 
 export async function listChat(reviewId: string): Promise<AiChatMessagesRow[]> {
-  const rows = db()
-    .ai_chat_messages.filter((m) => m.review_id === reviewId)
-    .sort((a, b) => a.created_at.localeCompare(b.created_at));
-  return resolveFixture(rows, []);
+  return unwrap<AiChatMessagesRow[]>(
+    await supabase()
+      .from('ai_chat_messages')
+      .select('*')
+      .eq('review_id', reviewId)
+      .order('created_at', { ascending: true }),
+    'That conversation',
+  );
 }
 
-/**
- * Scripted Buddy answers, keyed by intent. Taken from the design prototype so
- * the surface reads the way the handoff intends rather than with placeholder text.
- */
-const BUDDY_REPLIES: { match: string[]; reply: string }[] = [
-  {
-    match: ['why', 'low', 'score', 'reason'],
-    reply:
-      'Your score is 83, and the points you are missing come almost entirely from one place.\n\n' +
-      'Sleep: 6.5 hrs against an 8 hr goal, so 20 of a possible 25 points.\n' +
-      'Water: 6 glasses of 8, so 19 of 25.\n' +
-      'Exercise: 25 min against 30, so 21 of 25.\n' +
-      'Steps: 7,200 of 8,000, so 23 of 25.\n\n' +
-      'Nothing is badly off. Sleep is the single biggest gap, and it is the one that also shows up in your task pattern — both times the DBMS assignment slipped, it was after 6 PM on a short-sleep day.',
-  },
-  {
-    match: ['improve', 'better', 'fix', 'raise', 'how can i'],
-    reply:
-      'Three changes, smallest effort first.\n\n' +
-      '1. Move the DBMS assignment to 10:00 AM. Your completion rate before noon this week is 89%; after 6 PM it is 41%.\n' +
-      '2. Set an 11:15 PM wind-down reminder. Closing 1.5 hrs of the sleep gap is worth about 4 points a day on its own.\n' +
-      '3. Log the evening walk right after dinner rather than at the end of the night — the misses all happened when it drifted past 9 PM.\n\n' +
-      'Do the first one tomorrow and leave the rest for next week if that is easier.',
-  },
-  {
-    match: ['first', 'priorit', 'most important', 'one thing', 'start with'],
-    reply:
-      'One thing: move the DBMS assignment to 10:00 AM tomorrow.\n\n' +
-      'It is your highest-priority open task, it is due today and it has now slipped twice — both times in the evening. Rescheduling it costs you nothing and it is the change most likely to actually happen.\n\n' +
-      'Sleep is the bigger long-run problem, but it is a habit change and it will not happen tonight with an open assignment. Fix the assignment first, then the bedtime.',
-  },
-  {
-    match: ['sleep', 'tired', 'bed', 'rest'],
-    reply:
-      'It is the metric costing you the most, yes — but it is not alarming.\n\n' +
-      '6.5 hrs is 1.5 short of your goal. What makes it worth attention is the correlation: on your three shortest-sleep nights this week you completed 41% of afternoon and evening tasks. On the longer nights, 89%.\n\n' +
-      'So it is less a wellness number and more the input to everything else on this page.',
-  },
-  {
-    match: ['well', 'good', 'right', 'positive', 'working'],
-    reply:
-      'The morning workout held, which takes your streak to 12 days — that is your most reliable habit by a wide margin.\n\n' +
-      'Everything you scheduled in the morning got done. Your morning block is working exactly as designed.\n\n' +
-      'A wellness score of 83 is a good day, not a perfect one, and that is a more sustainable place to be.',
-  },
-  {
-    match: ['simple', 'simpler', 'plain', 'understand', 'confus'],
-    reply:
-      'Short version: you did well today.\n\n' +
-      'You finished 2 of 6 things so far. The workout happened, the lecture happened. The DBMS assignment has not.\n\n' +
-      'You slept 6.5 hours instead of 8. That is the main reason your score is not higher, and probably the reason the evening stuff slips.\n\n' +
-      'So: sleep earlier, and put hard work in the morning.',
-  },
-];
+/** Copy for the one failure the user is most likely to meet. */
+export const AI_UNAVAILABLE_COPY =
+  'The AI service is not available right now. Your data is safe — try again in a few minutes.';
 
-const FALLBACK =
-  'I can only answer from your own data — your plan, your routines, and your sleep, water, exercise and steps entries. Ask me why a number looks the way it does, what to change, or what to do first, and I will work from that.';
+/**
+ * `functions.invoke` rejects with a FunctionsHttpError whose body has to be read
+ * off the attached response; the message alone is just "Edge Function returned a
+ * non-2xx status code". Pulling the real code out is what lets the screen tell
+ * "not configured" apart from "something broke".
+ */
+async function invokeError(error: unknown): Promise<DataError> {
+  const context = (error as { context?: Response }).context;
+  if (context && typeof context.json === 'function') {
+    try {
+      const body = (await context.json()) as { error?: string; message?: string };
+      if (body?.error === 'ai_unavailable') {
+        return new DataError(AI_UNAVAILABLE_COPY, 'ai_unavailable');
+      }
+      if (body?.message) return new DataError(body.message, body.error ?? null);
+    } catch {
+      // Non-JSON body — fall through to the generic message below.
+    }
+  }
+  return new DataError((error as Error).message ?? 'That request could not be completed.');
+}
+
+export async function generateReview(kind: AiReviewKind): Promise<AiReviewsRow> {
+  const { data, error } = await supabase().functions.invoke('generate-ai-review', {
+    body: { kind },
+  });
+  if (error) throw await invokeError(error);
+  if (!data?.review) throw new DataError('The review could not be generated.');
+  return data.review as AiReviewsRow;
+}
 
 export const BUDDY_SUGGESTIONS = [
   'Why is my score low?',
@@ -97,21 +84,42 @@ export async function sendChatMessage(
   reviewId: string,
   message: string,
 ): Promise<{ user: AiChatMessagesRow; assistant: AiChatMessagesRow }> {
-  const store = db();
-  const userRow: AiChatMessagesRow = {
-    id: fixtureId('chat'), user_id: FIXTURE_USER_ID, review_id: reviewId,
-    role: 'user', content: message, created_at: nowISO(),
-  };
-  store.ai_chat_messages.push(userRow);
+  const { data, error } = await supabase().functions.invoke('ai-buddy-chat', {
+    body: { review_id: reviewId, message },
+  });
+  if (error) throw await invokeError(error);
+  if (!data?.message) throw new DataError('That message could not be sent.');
 
-  const lower = message.toLowerCase();
-  const hit = BUDDY_REPLIES.find((r) => r.match.some((m) => lower.includes(m)));
-  const assistantRow: AiChatMessagesRow = {
-    id: fixtureId('chat'), user_id: FIXTURE_USER_ID, review_id: reviewId,
-    role: 'assistant', content: hit ? hit.reply : FALLBACK, created_at: nowISO(),
-  };
-  store.ai_chat_messages.push(assistantRow);
+  const assistant = data.message as AiChatMessagesRow;
 
-  notifyChanged();
-  return resolveFixture({ user: userRow, assistant: assistantRow });
+  // The function stores the student's message before it calls the provider —
+  // deliberately, so an outage does not lose what they typed — but returns only
+  // the reply. Reading the stored row back keeps this function's return shape
+  // unchanged from Phase 2 while still making both halves the real database
+  // rows rather than one real row and one reconstructed from the input.
+  const user = await unwrapMaybe<AiChatMessagesRow>(
+    await supabase()
+      .from('ai_chat_messages')
+      .select('*')
+      .eq('review_id', reviewId)
+      .eq('role', 'user')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    'That message',
+  );
+
+  return {
+    user: user ?? {
+      // Only reachable if RLS hid the row we just wrote, which would itself be a
+      // bug; rendering the message the student typed beats rendering nothing.
+      id: `pending-${assistant.id}`,
+      user_id: assistant.user_id,
+      review_id: reviewId,
+      role: 'user',
+      content: message,
+      created_at: assistant.created_at,
+    },
+    assistant,
+  };
 }

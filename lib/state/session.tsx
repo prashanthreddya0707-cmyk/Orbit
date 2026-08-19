@@ -1,9 +1,12 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import React, {
+  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
+} from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import type { Session } from '@/lib/data/auth';
 import * as auth from '@/lib/data/auth';
-import { db } from '@/lib/data/store';
+import { supabase } from '@/lib/supabase/client';
 
 /**
  * The signed-in session.
@@ -16,11 +19,18 @@ import { db } from '@/lib/data/store';
  *  - `onboarded` reflects `profiles.onboarded_at`. A null value routes a
  *    logged-in student to guided setup, which is a real rule and not a
  *    cosmetic step order.
+ *
+ * Phase 3 replaces the in-memory placeholder with the real Supabase session.
+ * `@supabase/ssr` keeps the tokens in cookies, so `restoring` covers the moment
+ * on boot before that cookie has been read — without it every hard reload would
+ * flash the login screen before landing back where the user was.
  */
 export interface SessionState {
   session: Session | null;
   onboarded: boolean;
   blocked: boolean;
+  /** True until the persisted session has been read on boot. */
+  restoring: boolean;
 }
 
 interface SessionContextValue extends SessionState {
@@ -28,7 +38,7 @@ interface SessionContextValue extends SessionState {
   signUp: (input: { full_name: string; email: string; password: string }) => Promise<void>;
   adminSignIn: (email: string, password: string) => Promise<void>;
   verifyTotp: (code: string) => Promise<void>;
-  signOut: () => void;
+  signOut: () => Promise<void>;
   markOnboarded: () => void;
   setSession: (session: Session | null) => void;
 }
@@ -45,11 +55,53 @@ export function SessionProvider({
   initialOnboarded?: boolean;
 }) {
   const [session, setSessionRaw] = useState<Session | null>(initialSession);
-  const [onboarded, setOnboarded] = useState<boolean>(
-    initialOnboarded ??
-      Boolean(db().profiles.find((p) => p.id === initialSession?.userId)?.onboarded_at),
-  );
+  const [onboarded, setOnboarded] = useState<boolean>(initialOnboarded ?? false);
   const [blocked, setBlocked] = useState(false);
+  // Tests and stories can hand in a session directly; only a real boot restores.
+  const [restoring, setRestoring] = useState(initialSession === null);
+  const queryClient = useQueryClient();
+
+  // Restore on boot, then follow Supabase's own auth events. TOKEN_REFRESHED
+  // fires on a rotation and must NOT be treated as a new sign-in — re-reading
+  // the profile on every refresh would put a request on a 55-minute timer for
+  // no reason. SIGNED_OUT can arrive from another tab, which is exactly why
+  // this listens rather than only setting state at the call sites.
+  useEffect(() => {
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const restored = await auth.getSession();
+        if (cancelled) return;
+        if (restored) {
+          const profile = await auth.getProfileForSession(restored.userId);
+          if (cancelled) return;
+          if (profile?.is_blocked) {
+            await auth.signOut();
+            setBlocked(true);
+          } else {
+            setSessionRaw(restored);
+            setOnboarded(Boolean(profile?.onboarded_at));
+          }
+        }
+      } finally {
+        if (!cancelled) setRestoring(false);
+      }
+    })();
+
+    const { data: sub } = supabase().auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        setSessionRaw(null);
+        // Another user must never inherit the previous one's cached rows.
+        queryClient.clear();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      sub.subscription.unsubscribe();
+    };
+  }, [queryClient]);
 
   const signIn = useCallback(async (email: string, password: string) => {
     setBlocked(false);
@@ -93,20 +145,23 @@ export function SessionProvider({
     [session],
   );
 
-  const signOut = useCallback(() => {
+  const signOut = useCallback(async () => {
+    await auth.signOut();
     setSessionRaw(null);
     setBlocked(false);
-  }, []);
+    queryClient.clear();
+  }, [queryClient]);
 
   const markOnboarded = useCallback(() => setOnboarded(true), []);
 
   const value = useMemo<SessionContextValue>(
     () => ({
-      session, onboarded, blocked,
+      session, onboarded, blocked, restoring,
       signIn, signUp, adminSignIn, verifyTotp, signOut, markOnboarded,
       setSession: setSessionRaw,
     }),
-    [session, onboarded, blocked, signIn, signUp, adminSignIn, verifyTotp, signOut, markOnboarded],
+    [session, onboarded, blocked, restoring,
+     signIn, signUp, adminSignIn, verifyTotp, signOut, markOnboarded],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
@@ -118,7 +173,11 @@ export function useSession(): SessionContextValue {
   return ctx;
 }
 
-/** A ready-made student session, used by the app shell and by tests. */
+/**
+ * Ready-made session *shapes* for tests and route-guard checks. These are not
+ * credentials and grant nothing: a real screen only ever sees a session minted
+ * by Supabase Auth, and RLS answers to that JWT rather than to this object.
+ */
 export const STUDENT_SESSION: Session = {
   userId: '00000000-0000-4000-8000-000000000001',
   email: 'ananya.rao@vitstudent.ac.in',

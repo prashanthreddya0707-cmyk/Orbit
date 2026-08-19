@@ -10,7 +10,9 @@ import { SectionHeader } from '@/components/app/SectionHeader';
 import { TaskItem } from '@/components/app/TaskItem';
 import { ProgressBar } from '@/components/data/ProgressBar';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
+import { useInvalidate } from '@/lib/state/use-orbit-query';
 import { useToast } from '@/lib/state/toast';
 import * as tasksApi from '@/lib/data/tasks';
 import { fieldErrors, taskSchema } from '@/lib/schemas';
@@ -26,7 +28,8 @@ import { today } from '@/lib/utils/date';
  */
 export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { showToast } = useToast();
-  const tasks = useFixtureData(() => tasksApi.listTasks(today()));
+  const tasks = useOrbitQuery(qk.tasksOn(today()), () => tasksApi.listTasks(today()));
+  const invalidate = useInvalidate();
   const [addOpen, setAddOpen] = React.useState(false);
   const [focusTask, setFocusTask] = React.useState<TasksRow | null>(null);
 
@@ -45,6 +48,11 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
       await tasksApi.completeTask(id);
       showToast(`${task.title} completed.`);
     }
+    // Tasks and wellness both: completing a task can resolve a pending parent
+    // alert and, when the task came from a routine with a linked metric, credit
+    // that metric — so the score the ring shows is no longer current. Neither
+    // number is recomputed here; the server owns both and is asked again.
+    await invalidate(qk.tasks(), qk.wellness(), qk.notifications());
   };
 
   return (
@@ -88,14 +96,17 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
                     onStartFocus={(id) => setFocusTask(list.find((t) => t.id === id) ?? null)}
                     onReschedule={async (id) => {
                       await tasksApi.rescheduleTask(id, '16:00:00');
+                      await invalidate(qk.tasks());
                       showToast('Task rescheduled to 4:00 PM.');
                     }}
                     onMoveToTomorrow={async (id) => {
                       await tasksApi.moveTaskToTomorrow(id);
+                      await invalidate(qk.tasks());
                       showToast('Moved to tomorrow.');
                     }}
                     onDelete={async (id) => {
                       await tasksApi.deleteTask(id);
+                      await invalidate(qk.tasks());
                       showToast('Task deleted.');
                     }}
                   />
@@ -122,8 +133,9 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
       <AddTaskModal
         open={addOpen}
         onClose={() => setAddOpen(false)}
-        onCreated={(title) => {
+        onCreated={async (title) => {
           setAddOpen(false);
+          await invalidate(qk.tasks());
           showToast(`${title} added to today's plan.`);
         }}
       />
@@ -138,7 +150,7 @@ function AddTaskModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onCreated: (title: string) => void;
+  onCreated: (title: string) => void | Promise<void>;
 }) {
   const [values, setValues] = React.useState({
     title: '', task_date: today(), scheduled_time: '', tag: 'Career' as string, priority: 'Normal' as string,
@@ -169,7 +181,7 @@ function AddTaskModal({
         tag: parsed.data.tag,
         priority: parsed.data.priority,
       });
-      onCreated(parsed.data.title);
+      await onCreated(parsed.data.title);
     } finally {
       setSaving(false);
     }

@@ -2,7 +2,7 @@
   "name": "orbit",
   "version": "0.1.0",
   "private": true,
-  "description": "Orbit \u2014 AI-assisted planning, routine and wellness accountability platform for college students. Phase 1: Supabase backend.",
+  "description": "Orbit — AI-assisted planning, routine and wellness accountability platform for college students. Phase 1: Supabase backend.",
   "engines": {
     "node": ">=20"
   },
@@ -23,6 +23,8 @@
     "generate:types": "node scripts/generate-types.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
+    "@tanstack/react-query-devtools": "^5.101.4",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.0.1",
     "@testing-library/user-event": "^14.5.2",
@@ -35,6 +37,7 @@
     "dotenv": "^16.4.7",
     "eslint": "^8.57.1",
     "eslint-config-next": "^14.2.18",
+    "jose": "^5.10.0",
     "jsdom": "^25.0.1",
     "pg": "^8.13.1",
     "prettier": "^3.4.2",
@@ -43,7 +46,9 @@
     "vitest-axe": "^0.1.0"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.47.10",
+    "@tanstack/react-query": "^5.101.4",
     "lucide-react": "^0.462.0",
     "next": "^14.2.18",
     "react": "^18.3.1",

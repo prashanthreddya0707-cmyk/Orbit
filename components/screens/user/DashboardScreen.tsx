@@ -9,7 +9,8 @@ import { SectionHeader } from '@/components/app/SectionHeader';
 import { ProgressRing } from '@/components/data/ProgressRing';
 import { StatCard } from '@/components/data/StatCard';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
 import * as tasksApi from '@/lib/data/tasks';
 import * as wellnessApi from '@/lib/data/wellness';
 import * as reviewsApi from '@/lib/data/reviews';
@@ -31,11 +32,11 @@ import type { TasksRow } from '@/lib/types/database';
  *  - "Your One Thing Today" names the metric furthest below its goal.
  */
 export function DashboardScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const tasks = useFixtureData(() => tasksApi.listTasks(today()));
-  const next = useFixtureData(() => tasksApi.getNextBestTask(today()));
-  const score = useFixtureData(() => wellnessApi.getWellnessScore(today()));
-  const oneThing = useFixtureData(() => wellnessApi.getOneThingToday(today()));
-  const review = useFixtureData(() => reviewsApi.getReview('daily'));
+  const tasks = useOrbitQuery(qk.tasksOn(today()), () => tasksApi.listTasks(today()));
+  const next = useOrbitQuery(qk.nextTask(today()), () => tasksApi.getNextBestTask(today()));
+  const score = useOrbitQuery(qk.wellnessScore(today()), () => wellnessApi.getWellnessScore(today()));
+  const oneThing = useOrbitQuery(qk.wellnessOneThing(today()), () => wellnessApi.getOneThingToday(today()));
+  const review = useOrbitQuery(qk.review('daily'), () => reviewsApi.getReview('daily'));
 
   const loading = tasks.loading || score.loading || review.loading;
   const error = tasks.error ?? score.error ?? review.error;

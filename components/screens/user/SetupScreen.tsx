@@ -9,6 +9,8 @@ import { ErrorState, LoadingState, SuccessState } from '@/components/states';
 import { fieldErrors, setupCollegeSchema, setupGoalsSchema, setupRoutineSchema } from '@/lib/schemas';
 import { useScreenState } from '@/lib/state/screen-state';
 import { useSession } from '@/lib/state/session';
+import { qk } from '@/lib/state/queries';
+import { useInvalidate } from '@/lib/state/use-orbit-query';
 import { RoutineCadenceValues } from '@/lib/types/database';
 import * as profileApi from '@/lib/data/profile';
 import * as routinesApi from '@/lib/data/routines';
@@ -31,6 +33,7 @@ const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 export function SetupScreen({ onFinish }: { onFinish: () => void }) {
   const { state } = useScreenState();
   const { markOnboarded } = useSession();
+  const invalidate = useInvalidate();
   const [step, setStep] = React.useState(0);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [submitting, setSubmitting] = React.useState(false);
@@ -112,6 +115,16 @@ export function SetupScreen({ onFinish }: { onFinish: () => void }) {
       }
 
       await profileApi.completeOnboarding();
+      // Guided setup writes across four modules at once, so this is the one
+      // place a broad invalidation is the honest description of what changed.
+      await invalidate(
+        qk.profile(), qk.goals(), qk.parentSettings(), qk.routines(), qk.tasks(),
+      );
+      // Guided setup writes across four modules at once, so this is the one
+      // place a broad invalidation is the honest description of what changed.
+      await invalidate(
+        qk.profile(), qk.goals(), qk.parentSettings(), qk.routines(), qk.tasks(),
+      );
       markOnboarded();
       setDone(true);
     } catch (err) {

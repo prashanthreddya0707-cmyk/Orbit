@@ -6,7 +6,8 @@ import { SectionHeader } from '@/components/app/SectionHeader';
 import { LineChart } from '@/components/data/LineChart';
 import { StatCard } from '@/components/data/StatCard';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
 import * as adminApi from '@/lib/data/admin';
 
 /**
@@ -16,8 +17,8 @@ import * as adminApi from '@/lib/data/admin';
  * Phase 1 for exactly this purpose, not an approximation invented at read time.
  */
 export function AdminInsightsScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const kpis = useFixtureData(() => adminApi.getPlatformKpis());
-  const analytics = useFixtureData(() => adminApi.getAnalytics());
+  const kpis = useOrbitQuery(qk.adminKpis(), () => adminApi.getPlatformKpis());
+  const analytics = useOrbitQuery(qk.adminAnalytics(), () => adminApi.getAnalytics());
 
   const avgSeconds = kpis.data?.avg_session_seconds ?? 0;
   const avgLabel = `${Math.floor(avgSeconds / 60)}m ${String(avgSeconds % 60).padStart(2, '0')}s`;

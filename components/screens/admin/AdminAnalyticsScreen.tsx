@@ -5,12 +5,13 @@ import { Card } from '@/components/core/Card';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { LineChart } from '@/components/data/LineChart';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
 import * as adminApi from '@/lib/data/admin';
 
 /** Analytics — usage and engagement over the week. */
 export function AdminAnalyticsScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const analytics = useFixtureData(() => adminApi.getAnalytics());
+  const analytics = useOrbitQuery(qk.adminAnalytics(), () => adminApi.getAnalytics());
   const data = analytics.data;
 
   return (

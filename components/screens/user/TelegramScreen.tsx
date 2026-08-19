@@ -1,14 +1,15 @@
 'use client';
 
 import React from 'react';
-import { Check, Copy, Link2Off } from 'lucide-react';
+import { Check, Link2Off, Loader2 } from 'lucide-react';
 import { Button } from '@/components/core/Button';
 import { Card } from '@/components/core/Card';
-import { Field } from '@/components/core/Field';
 import { ConfirmDialog } from '@/components/core/Modal';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
+import { useInvalidate } from '@/lib/state/use-orbit-query';
 import { useToast } from '@/lib/state/toast';
 import * as telegramApi from '@/lib/data/telegram';
 
@@ -21,26 +22,20 @@ import * as telegramApi from '@/lib/data/telegram';
  */
 export function TelegramScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { showToast } = useToast();
-  const link = useFixtureData(() => telegramApi.getTelegramLink());
-  const [code, setCode] = React.useState('');
-  const [error, setError] = React.useState<string | null>(null);
-  const [verifying, setVerifying] = React.useState(false);
+  const link = useOrbitQuery(qk.telegram(), () => telegramApi.getTelegramLink());
+  const invalidate = useInvalidate();
   const [confirmDisconnect, setConfirmDisconnect] = React.useState(false);
 
   const connected = link.data;
 
-  const verify = async () => {
-    setError(null);
-    setVerifying(true);
-    try {
-      await telegramApi.verifyPairingCode(code);
-      showToast('Telegram connected.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Verification failed.');
-    } finally {
-      setVerifying(false);
-    }
-  };
+  // Pairing is decided by the telegram-webhook Edge Function, not here, so the
+  // screen polls for the link row instead of submitting anything. Polling stops
+  // as soon as the link exists — there is nothing further to wait for.
+  React.useEffect(() => {
+    if (connected) return undefined;
+    const timer = setInterval(() => link.reload(), 5000);
+    return () => clearInterval(timer);
+  }, [connected, link]);
 
   return (
     <ScreenStates
@@ -48,7 +43,7 @@ export function TelegramScreen({ onNavigate }: { onNavigate: (path: string) => v
       loading={link.loading}
       error={link.error}
       onRetry={link.reload}
-      onEmptyAction={() => setCode(telegramApi.FIXTURE_PAIRING_CODE)}
+      onEmptyAction={link.reload}
       onSuccessAction={() => onNavigate('/dashboard')}
       loadingLabel="Checking your Telegram connection"
     >
@@ -88,56 +83,40 @@ export function TelegramScreen({ onNavigate }: { onNavigate: (path: string) => v
                   Open Telegram and start a chat with <strong>@OrbitBuddyBot</strong>.
                 </li>
                 <li style={{ marginBottom: 'var(--space-2)' }}>
-                  Send it the code below. It expires after 10 minutes.
+                  Send it <code>/start</code>. The bot confirms which Orbit account it
+                  is linking to before it connects anything.
                 </li>
-                <li>Come back here and enter the same code to finish linking.</li>
+                <li>Leave this page open — it updates on its own once the link is made.</li>
               </ol>
 
               <Card tone="sunken" pad="tight" style={{ margin: 'var(--space-4) 0' }}>
-                <div className="row row--between">
-                  <span
-                    className="metric"
-                    style={{ letterSpacing: '0.2em' }}
-                    aria-label={`Pairing code ${telegramApi.FIXTURE_PAIRING_CODE.split('').join(' ')}`}
-                  >
-                    {telegramApi.FIXTURE_PAIRING_CODE}
-                  </span>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    iconLeft={<Copy size={14} />}
-                    onClick={() => showToast('Code copied.')}
-                  >
-                    Copy
-                  </Button>
+                <div className="row" style={{ gap: 'var(--space-3)' }}>
+                  <Loader2
+                    size={18}
+                    className="spin"
+                    color="var(--text-muted)"
+                    aria-hidden="true"
+                  />
+                  <p className="body-sm" style={{ margin: 0 }} role="status">
+                    Waiting for Telegram. Nothing to enter here — the bot completes the
+                    connection.
+                  </p>
                 </div>
               </Card>
 
-              <Field label="Enter the code you sent" error={error ?? undefined}>
-                {(p) => (
-                  <input
-                    {...p}
-                    className="input"
-                    inputMode="numeric"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                  />
-                )}
-              </Field>
-              <Button
-                variant="primary"
-                style={{ marginTop: 'var(--space-4)' }}
-                onClick={verify}
-                loading={verifying}
-              >
-                Finish connecting
+              <Button variant="secondary" onClick={link.reload} loading={link.isFetching}>
+                Check again
               </Button>
             </>
           )}
         </Card>
 
         <Card>
-          <SectionHeader title="What the bot can do" as="h3" />
+          <SectionHeader
+            title="What the bot can do"
+            subtitle="An example conversation, not a live feed."
+            as="h3"
+          />
           <div
             className="stack"
             style={{ gap: 'var(--space-2)', maxHeight: 460, overflowY: 'auto' }}
@@ -175,6 +154,7 @@ export function TelegramScreen({ onNavigate }: { onNavigate: (path: string) => v
         onConfirm={async () => {
           setConfirmDisconnect(false);
           await telegramApi.disconnectTelegram();
+          await invalidate(qk.telegram());
           showToast('Telegram disconnected.');
         }}
         title="Disconnect Telegram?"

@@ -1,58 +1,52 @@
 import type { TelegramLinksRow } from '@/lib/types/database';
-import { db, notifyChanged, nowISO } from './store';
-import { FIXTURE_USER_ID } from './ids';
-import { resolveFixture } from './latency';
+import { requireAffected, supabase, unwrap, unwrapMaybe } from '@/lib/supabase/client';
 
 /**
  * Telegram companion.
  *
- * PHASE 3 MAP
- *   getTelegramLink  -> supabase.from('telegram_links').select('*').maybeSingle()
- *   connectTelegram  -> the real flow is: the student sends a code to @OrbitBuddyBot,
- *                       the telegram-webhook Edge Function verifies it and inserts the
- *                       telegram_links row. The client only polls getTelegramLink().
- *   disconnect       -> supabase.from('telegram_links').delete().eq('user_id', user.id)
+ * Pairing is not a client flow. The student messages @OrbitBuddyBot, the
+ * `telegram-webhook` Edge Function decides whether to create the link, and the
+ * client only polls `getTelegramLink()` until the row appears. Phase 2's
+ * `verifyPairingCode` is gone: it wrote the link row from the browser, which
+ * would let anyone claim any Telegram id.
  *
- * The bot transcript on this screen is a mock of what the deployed webhook
- * replies with; it is presentational only and has no Phase 3 counterpart.
+ * KNOWN GAP (see the Phase 3 handoff): Phase 1's `telegram-webhook` has no
+ * pairing branch — an unrecognised Telegram account is told to "follow the
+ * connect instructions" in the app, and there is no code-issuing table or RPC on
+ * the backend for those instructions to point at. Adding one would be a second
+ * backend change, and Phase 3 sanctions exactly one (the analytics RPC), so this
+ * is flagged rather than built. The screen therefore shows the real instructions
+ * and polls; it no longer pretends a code will work.
  */
 
 export async function getTelegramLink(): Promise<TelegramLinksRow | null> {
-  return resolveFixture(
-    db().telegram_links.find((t) => t.user_id === FIXTURE_USER_ID) ?? null,
-    null,
+  return unwrapMaybe<TelegramLinksRow>(
+    await supabase().from('telegram_links').select('*').maybeSingle(),
+    'Your Telegram link',
   );
 }
 
-/** The 6-digit code the student sends to the bot. Fixed in fixtures so it is testable. */
-export const FIXTURE_PAIRING_CODE = '482913';
-
-export async function verifyPairingCode(code: string): Promise<TelegramLinksRow> {
-  if (code.trim() !== FIXTURE_PAIRING_CODE) {
-    throw new Error('That code has expired or was already used. Generate a new one and send it to @OrbitBuddyBot.');
-  }
-  const now = nowISO();
-  const row: TelegramLinksRow = {
-    user_id: FIXTURE_USER_ID,
-    telegram_user_id: '58120931',
-    telegram_username: 'ananyarao',
-    connected_at: now,
-    is_active: true,
-    updated_at: now,
-  };
-  db().telegram_links.push(row);
-  notifyChanged();
-  return resolveFixture(row);
-}
-
 export async function disconnectTelegram(): Promise<void> {
-  const store = db();
-  store.telegram_links = store.telegram_links.filter((t) => t.user_id !== FIXTURE_USER_ID);
-  notifyChanged();
-  return resolveFixture(undefined);
+  const { data: auth } = await supabase().auth.getUser();
+  if (!auth.user) return;
+
+  const rows = unwrap<{ user_id: string }[]>(
+    await supabase().from('telegram_links').delete().eq('user_id', auth.user.id).select('user_id'),
+    'Your Telegram link',
+  );
+  requireAffected(rows, 'Your Telegram link');
 }
 
-/** The mocked bot transcript, mirroring what the deployed webhook actually replies. */
+/**
+ * An illustration of what the bot replies to each command — kept, and labelled
+ * in the UI as an example rather than a live transcript.
+ *
+ * The alternative was to delete it, but the Telegram screen's job before the
+ * account is connected is to explain what connecting gets you, and a list of
+ * command names does that far less well than showing the actual replies. The
+ * text below is copied from the deployed webhook's own reply strings, so it is
+ * accurate about the format even though it is not driven by it.
+ */
 export const TELEGRAM_TRANSCRIPT: { from: 'user' | 'bot'; text: string }[] = [
   { from: 'bot', text: 'Good morning ☀️\n\nYou have 4 tasks planned (roughly 2h).\n\n⬜ 11:00 DBMS assignment ❗\n⬜ 14:00 Study group — OS midterm prep\n⬜ 18:00 Gym\n⬜ 20:00 Read 20 pages\n\nSend /today any time for the live version.' },
   { from: 'user', text: '/today' },

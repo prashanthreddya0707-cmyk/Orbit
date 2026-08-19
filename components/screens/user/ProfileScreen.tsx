@@ -9,7 +9,9 @@ import { ConfirmDialog } from '@/components/core/Modal';
 import { Toggle } from '@/components/core/Toggle';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
+import { useInvalidate } from '@/lib/state/use-orbit-query';
 import { useToast } from '@/lib/state/toast';
 import * as profileApi from '@/lib/data/profile';
 import {
@@ -43,9 +45,10 @@ const GRACE_LABEL: Record<ParentGracePeriod, string> = {
  */
 export function ProfileScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { showToast } = useToast();
-  const profile = useFixtureData(() => profileApi.getProfile());
-  const goals = useFixtureData(() => profileApi.listGoals());
-  const parent = useFixtureData(() => profileApi.getParentSettings());
+  const profile = useOrbitQuery(qk.profile(), () => profileApi.getProfile());
+  const goals = useOrbitQuery(qk.goals(), () => profileApi.listGoals());
+  const parent = useOrbitQuery(qk.parentSettings(), () => profileApi.getParentSettings());
+  const invalidate = useInvalidate();
 
   return (
     <ScreenStates
@@ -63,7 +66,10 @@ export function ProfileScreen({ onNavigate }: { onNavigate: (path: string) => vo
           college={profile.data?.college ?? ''}
           courseAndYear={profile.data?.course_and_year ?? ''}
           avatarUrl={profile.data?.avatar_url ?? null}
-          onSaved={() => showToast('Profile saved.')}
+          onSaved={async () => {
+            await invalidate(qk.profile());
+            showToast('Profile saved.');
+          }}
         />
 
         <Card>
@@ -89,16 +95,18 @@ export function ProfileScreen({ onNavigate }: { onNavigate: (path: string) => vo
 
         <ParentAccountabilityCard
           initial={parent.data}
-          onSaved={(enabled) =>
-            showToast(enabled ? 'Parent Accountability is on.' : 'Parent Accountability is off.')
-          }
+          onSaved={async (enabled) => {
+            await invalidate(qk.parentSettings());
+            showToast(enabled ? 'Parent Accountability is on.' : 'Parent Accountability is off.');
+          }}
         />
 
         <DangerZone
           deletionRequestedAt={profile.data?.deletion_requested_at ?? null}
-          onChanged={(requested) =>
-            showToast(requested ? 'Deletion requested. You have 30 days to change your mind.' : 'Deletion request cancelled.')
-          }
+          onChanged={async (requested) => {
+            await invalidate(qk.profile());
+            showToast(requested ? 'Deletion requested. You have 30 days to change your mind.' : 'Deletion request cancelled.');
+          }}
         />
       </div>
     </ScreenStates>
@@ -112,7 +120,7 @@ function AccountCard({
   college: string;
   courseAndYear: string;
   avatarUrl: string | null;
-  onSaved: () => void;
+  onSaved: () => void | Promise<void>;
 }) {
   const [values, setValues] = React.useState({ full_name: fullName, college, course_and_year: courseAndYear });
   const [errors, setErrors] = React.useState<Record<string, string>>({});
@@ -135,7 +143,7 @@ function AccountCard({
     setSaving(true);
     try {
       await profileApi.updateProfile(parsed.data);
-      onSaved();
+      await onSaved();
     } finally {
       setSaving(false);
     }
@@ -223,7 +231,7 @@ export function ParentAccountabilityCard({
 }: {
   initial: { enabled: boolean; parent_name: string | null; parent_phone: string | null;
     priority_threshold: ParentPriorityThreshold; grace_period: ParentGracePeriod; daily_alert_cap: number } | null | undefined;
-  onSaved: (enabled: boolean) => void;
+  onSaved: (enabled: boolean) => void | Promise<void>;
 }) {
   const [values, setValues] = React.useState({
     enabled: initial?.enabled ?? false,
@@ -267,7 +275,7 @@ export function ParentAccountabilityCard({
         grace_period: parsed.data.grace_period,
         daily_alert_cap: parsed.data.daily_alert_cap,
       });
-      onSaved(parsed.data.enabled);
+      await onSaved(parsed.data.enabled);
     } catch (err) {
       setErrors({ _form: err instanceof Error ? err.message : 'Could not save.' });
     } finally {
@@ -393,7 +401,7 @@ function DangerZone({
   deletionRequestedAt, onChanged,
 }: {
   deletionRequestedAt: string | null;
-  onChanged: (requested: boolean) => void;
+  onChanged: (requested: boolean) => void | Promise<void>;
 }) {
   const [confirm, setConfirm] = React.useState(false);
   const requested = Boolean(deletionRequestedAt);
@@ -409,7 +417,10 @@ function DangerZone({
           </p>
           <Button
             variant="secondary"
-            onClick={async () => { await profileApi.cancelAccountDeletion(); onChanged(false); }}
+            onClick={async () => {
+              await profileApi.cancelAccountDeletion();
+              await onChanged(false);
+            }}
           >
             Cancel the request
           </Button>
@@ -431,7 +442,7 @@ function DangerZone({
         onConfirm={async () => {
           setConfirm(false);
           await profileApi.requestAccountDeletion();
-          onChanged(true);
+          await onChanged(true);
         }}
         title="Request account deletion?"
         description="Your plans, routines and wellness history are permanently removed 30 days from now. You can cancel at any point before then."

@@ -1,42 +1,53 @@
 import type { NotificationsRow, ParentAlertsRow } from '@/lib/types/database';
-import { db, notifyChanged } from './store';
-import { resolveFixture } from './latency';
+import { requireAffected, supabase, unwrap } from '@/lib/supabase/client';
 
 /**
  * Notifications and Parent Accountability escalation status.
  *
- * PHASE 3 MAP
- *   listNotifications  -> supabase.from('notifications').select('*').order('created_at', { ascending: false })
- *   markRead           -> supabase.from('notifications').update({ read: true }).eq('id', id)
- *   markAllRead        -> supabase.from('notifications').update({ read: true }).eq('read', false)
- *   listParentAlerts   -> supabase.from('parent_alerts').select('*')   [read-only for the student:
- *                         they may watch their own escalation status but cannot cancel it]
+ * `parent_alerts` is read-only for the student by grant, not by convention: they
+ * may watch their own escalation status but cannot cancel it, which is the whole
+ * point of the feature. There is deliberately no client update path here.
  */
 
 export async function listNotifications(): Promise<NotificationsRow[]> {
-  const rows = [...db().notifications].sort((a, b) => b.created_at.localeCompare(a.created_at));
-  return resolveFixture(rows, []);
+  return unwrap<NotificationsRow[]>(
+    await supabase().from('notifications').select('*').order('created_at', { ascending: false }),
+    'Your notifications',
+  );
 }
 
 export async function getUnreadCount(): Promise<number> {
-  return resolveFixture(db().notifications.filter((n) => !n.read).length, 0);
+  // head + exact count asks Postgres for the number without transferring any
+  // rows — this runs on every screen via the bell badge.
+  const { count, error } = await supabase()
+    .from('notifications')
+    .select('id', { count: 'exact', head: true })
+    .eq('read', false);
+  if (error) throw error;
+  return count ?? 0;
 }
 
 export async function markRead(id: string): Promise<NotificationsRow> {
-  const row = db().notifications.find((n) => n.id === id);
-  if (!row) throw new Error('notification not found');
-  row.read = true;
-  notifyChanged();
-  return resolveFixture(row);
+  const rows = unwrap<NotificationsRow[]>(
+    await supabase().from('notifications').update({ read: true }).eq('id', id).select('*'),
+    'That notification',
+  );
+  return requireAffected(rows, 'That notification');
 }
 
 export async function markAllRead(): Promise<number> {
-  const unread = db().notifications.filter((n) => !n.read);
-  unread.forEach((n) => { n.read = true; });
-  notifyChanged();
-  return resolveFixture(unread.length);
+  // RLS scopes this to the caller's own rows, so no user_id filter is needed —
+  // and adding one would not make it safer, only slower.
+  const rows = unwrap<{ id: string }[]>(
+    await supabase().from('notifications').update({ read: true }).eq('read', false).select('id'),
+    'Your notifications',
+  );
+  return rows.length;
 }
 
 export async function listParentAlerts(): Promise<ParentAlertsRow[]> {
-  return resolveFixture([...db().parent_alerts], []);
+  return unwrap<ParentAlertsRow[]>(
+    await supabase().from('parent_alerts').select('*').order('created_at', { ascending: false }),
+    'Your parent alerts',
+  );
 }

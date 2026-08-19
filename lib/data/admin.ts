@@ -1,9 +1,10 @@
 import type {
   ActivityEventsRow, AdminSlashCommandsRow, ApiKeyStatus, UserRole,
 } from '@/lib/types/database';
-import { db, notifyChanged, nowISO } from './store';
-import { fixtureId } from './ids';
-import { resolveFixture } from './latency';
+import {
+  DataError, NotFoundError, requireAffected, supabase, unwrap,
+} from '@/lib/supabase/client';
+import { addDays, today } from '@/lib/utils/date';
 
 /**
  * The Super Admin surface.
@@ -12,29 +13,31 @@ import { resolveFixture } from './latency';
  * consequence of the Phase 1 RLS design rather than a stylistic choice: the
  * thirteen owner-scoped tables are owner-only with no admin override, so an
  * admin genuinely cannot read another student's tasks or wellness history. Any
- * screen designed around "fetch this user's tasks" would be unbuildable in
- * Phase 3.
- *
- * PHASE 3 MAP
- *   getPlatformKpis      -> supabase.rpc('admin_platform_kpis')
- *   searchUsers          -> supabase.rpc('admin_search_users', { p_query, p_limit })
- *   setUserBlocked       -> supabase.rpc('admin_set_user_blocked', { p_user_id, p_blocked })
- *   listApiKeys          -> supabase.from('admin_api_keys_public').select('*')
- *                            (the redacted VIEW — the table itself has no client grant,
- *                             so `encrypted_key` is unreachable even for an admin)
- *   addApiKey            -> supabase.rpc('add_api_key', { p_name, p_provider, p_plaintext_key,
- *                                                          p_encryption_key, p_status })
- *                            which returns the redacted row, never the key
- *   removeApiKey         -> supabase.from('admin_api_keys').update({ status: 'revoked' }).eq('id', id)
- *   listSlashCommands    -> supabase.rpc('admin_slash_command_usage')   [usage is derived]
- *   upsertSlashCommand   -> supabase.from('admin_slash_commands').insert/update
- *   deleteSlashCommand   -> supabase.from('admin_slash_commands').delete().eq('id', id)
- *   subscribeActivity    -> supabase.channel('activity').on('postgres_changes',
- *                             { event: 'INSERT', schema: 'public', table: 'activity_events' }, cb)
+ * screen designed around "fetch this user's tasks" would be unbuildable.
  *
  * Every one of these requires an aal2 session: is_admin_session() demands the
- * JWT's `aal` claim be 'aal2', so a password-only admin session gets nothing.
+ * JWT's `aal` claim be 'aal2', so a password-only admin session gets a 42501
+ * from the database, not a partial view. The screens surface that as the TOTP
+ * prompt rather than as an error.
  */
+
+/** Every admin RPC refuses the same way; this turns that into one user-facing state. */
+export class AdminAccessError extends DataError {
+  constructor() {
+    super(
+      'This needs a verified admin session. Complete the authenticator step and try again.',
+      '42501',
+    );
+    this.name = 'AdminAccessError';
+  }
+}
+
+function adminError(error: { message: string; code?: string | null }): DataError {
+  if (error.code === '42501' || /admin privileges required/i.test(error.message)) {
+    return new AdminAccessError();
+  }
+  return new DataError(error.message, error.code ?? null);
+}
 
 // --- KPIs ------------------------------------------------------------------
 export interface PlatformKpis {
@@ -53,28 +56,9 @@ export interface PlatformKpis {
 }
 
 export async function getPlatformKpis(): Promise<PlatformKpis> {
-  return resolveFixture<PlatformKpis>(
-    {
-      registered_users: 1248,
-      blocked_users: 3,
-      onboarded_users: 1189,
-      active_today: 187,
-      active_this_week: 642,
-      interactions_today: 4820,
-      ai_requests_today: 361,
-      telegram_connected: 418,
-      flagged_users: 4,
-      avg_session_seconds: 512,
-      deletion_pending: 2,
-      new_users_24h: 32,
-    },
-    {
-      registered_users: 0, blocked_users: 0, onboarded_users: 0, active_today: 0,
-      active_this_week: 0, interactions_today: 0, ai_requests_today: 0,
-      telegram_connected: 0, flagged_users: 0, avg_session_seconds: 0,
-      deletion_pending: 0, new_users_24h: 0,
-    },
-  );
+  const { data, error } = await supabase().rpc('admin_platform_kpis');
+  if (error) throw adminError(error);
+  return data as PlatformKpis;
 }
 
 // --- users -----------------------------------------------------------------
@@ -93,20 +77,6 @@ export interface AdminUserRow {
   open_reports: number;
 }
 
-const PLATFORM_USERS: AdminUserRow[] = [
-  { id: 'u-1', full_name: 'Ananya Rao', college_email: 'ananya.rao@vitstudent.ac.in', college: 'VIT Vellore', role: 'student', is_blocked: false, onboarded_at: '2026-06-02T09:00:00Z', created_at: '2026-06-02T09:00:00Z', telegram_connected: true, interaction_count: 1284, open_reports: 0 },
-  { id: 'u-2', full_name: 'Rohit Menon', college_email: 'rohit.menon@vitstudent.ac.in', college: 'VIT Vellore', role: 'student', is_blocked: false, onboarded_at: '2026-05-19T09:00:00Z', created_at: '2026-05-19T09:00:00Z', telegram_connected: false, interaction_count: 402, open_reports: 3 },
-  { id: 'u-3', full_name: 'Priya Nair', college_email: 'priya.nair@vitstudent.ac.in', college: 'NIT Trichy', role: 'student', is_blocked: false, onboarded_at: '2026-07-11T09:00:00Z', created_at: '2026-07-11T09:00:00Z', telegram_connected: true, interaction_count: 912, open_reports: 0 },
-  { id: 'u-4', full_name: 'Karthik Iyer', college_email: 'karthik.iyer@vitstudent.ac.in', college: 'VIT Vellore', role: 'student', is_blocked: false, onboarded_at: null, created_at: '2026-04-02T09:00:00Z', telegram_connected: false, interaction_count: 41, open_reports: 0 },
-  { id: 'u-5', full_name: 'Sana Qureshi', college_email: 'sana.q@vitstudent.ac.in', college: 'BITS Pilani', role: 'student', is_blocked: true, onboarded_at: '2026-03-08T09:00:00Z', created_at: '2026-03-08T09:00:00Z', telegram_connected: false, interaction_count: 233, open_reports: 1 },
-];
-
-let platformUsers = [...PLATFORM_USERS];
-
-export function resetAdminFixtures(): void {
-  platformUsers = PLATFORM_USERS.map((u) => ({ ...u }));
-}
-
 /** Derived label the UI shows as a status chip. */
 export type AdminUserStatus = 'Active' | 'Flagged' | 'Dormant' | 'Blocked';
 
@@ -118,20 +88,38 @@ export function userStatus(user: AdminUserRow): AdminUserStatus {
 }
 
 export async function searchUsers(query = '', limit = 50): Promise<AdminUserRow[]> {
-  const q = query.trim().toLowerCase();
-  const rows = platformUsers
-    .filter((u) => !q || u.full_name.toLowerCase().includes(q) || u.college_email.toLowerCase().includes(q))
-    .slice(0, limit);
-  return resolveFixture(rows, []);
+  const { data, error } = await supabase().rpc('admin_search_users', {
+    p_query: query.trim(), p_limit: limit,
+  });
+  if (error) throw adminError(error);
+  // The RPC returns bigint counts, which PostgREST renders as JSON numbers
+  // already — but they arrive as strings if they ever exceed 2^53, so they are
+  // coerced rather than trusted to be numeric.
+  return ((data ?? []) as AdminUserRow[]).map((u) => ({
+    ...u,
+    interaction_count: Number(u.interaction_count),
+    open_reports: Number(u.open_reports),
+  }));
 }
 
 export async function setUserBlocked(userId: string, blocked: boolean): Promise<AdminUserRow> {
-  const row = platformUsers.find((u) => u.id === userId);
-  if (!row) throw new Error('user not found');
-  row.is_blocked = blocked;
-  if (blocked) row.telegram_connected = false;
-  notifyChanged();
-  return resolveFixture(row);
+  const { data, error } = await supabase().rpc('admin_set_user_blocked', {
+    p_user_id: userId, p_blocked: blocked,
+  });
+  if (error) throw adminError(error);
+
+  const profile = data as { college_email?: string } | null;
+  if (!profile?.college_email) throw new NotFoundError('That user');
+
+  // The RPC returns the profiles row, but the screen's row type carries derived
+  // columns (telegram_connected, interaction_count, open_reports) that only
+  // admin_search_users computes. Reading the row back through the search RPC —
+  // by the email the RPC just returned, so it is an exact lookup rather than a
+  // scan of the first page — keeps this function's return shape identical to
+  // Phase 2's.
+  const found = (await searchUsers(profile.college_email)).find((u) => u.id === userId);
+  if (!found) throw new NotFoundError('That user');
+  return found;
 }
 
 // --- API keys --------------------------------------------------------------
@@ -150,49 +138,82 @@ export interface AdminApiKeyPublic {
 }
 
 export async function listApiKeys(): Promise<AdminApiKeyPublic[]> {
-  const rows: AdminApiKeyPublic[] = db().admin_api_keys.map((k) => ({
-    id: k.id, name: k.name, provider: k.provider, last_four: k.last_four, status: k.status,
-    last_called_at: k.last_called_at, last_call_ms: k.last_call_ms,
-    failure_count: k.failure_count, created_at: k.created_at, updated_at: k.updated_at,
-  }));
-  return resolveFixture(rows, []);
+  // The redacted VIEW, never the table. `admin_api_keys` has no client grant at
+  // all, so `encrypted_key` is unreachable even for an aal2 admin.
+  return unwrap<AdminApiKeyPublic[]>(
+    await supabase()
+      .from('admin_api_keys_public')
+      .select('*')
+      .order('created_at', { ascending: false }),
+    'The API keys',
+  );
 }
 
 /**
  * Adding a key takes the plaintext exactly once and returns only the redacted
- * row. There is deliberately no path anywhere in this codebase that shows a
- * full key back after creation.
+ * row. There is deliberately no path anywhere in this codebase that shows a full
+ * key back after creation.
+ *
+ * This is the one data-layer function that does not call Supabase directly.
+ * `add_api_key(...)` takes the symmetric encryption key as an argument, and
+ * `ORBIT_ENCRYPTION_KEY` must never reach a browser bundle — sending it from
+ * here would put it in the page's JavaScript and in the request body of every
+ * user who opens the API-keys screen. The route handler holds it server-side and
+ * forwards the admin's own access token, so `is_admin_session()` still evaluates
+ * that admin's real aal2 session. The service-role key is not involved: this
+ * route elevates nothing, it only keeps one secret off the client.
  */
 export async function addApiKey(input: {
   name: string; provider: string | null; plaintext_key: string; status: ApiKeyStatus;
 }): Promise<AdminApiKeyPublic> {
-  const now = nowISO();
-  const row = {
-    id: fixtureId('akey'),
-    name: input.name,
-    provider: input.provider,
-    encrypted_key: '(never exposed to any client)',
-    last_four: input.plaintext_key.slice(-4),
-    status: input.status,
+  const { data: sessionData } = await supabase().auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  if (!accessToken) throw new AdminAccessError();
+
+  const response = await fetch('/api/admin/api-keys', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(input),
+  });
+
+  const body = (await response.json().catch(() => null)) as
+    | { key?: Partial<AdminApiKeyPublic>; error?: string; message?: string }
+    | null;
+
+  if (!response.ok || !body?.key) {
+    if (response.status === 401 || response.status === 403) throw new AdminAccessError();
+    throw new DataError(body?.message ?? 'That key could not be added.');
+  }
+
+  // `add_api_key` returns only the six columns it is safe to return. The
+  // remaining fields on the view row are call statistics, and their values for a
+  // key created a moment ago are known exactly — it has never been called.
+  const key = body.key;
+  return {
+    id: key.id!,
+    name: key.name!,
+    provider: key.provider ?? null,
+    last_four: key.last_four!,
+    status: key.status!,
+    created_at: key.created_at!,
+    updated_at: key.updated_at ?? key.created_at!,
     last_called_at: null,
     last_call_ms: null,
     failure_count: 0,
-    created_by: null,
-    created_at: now,
-    updated_at: now,
   };
-  db().admin_api_keys.push(row);
-  notifyChanged();
-  const { encrypted_key: _omitted, created_by: _createdBy, ...redacted } = row;
-  return resolveFixture(redacted);
 }
 
 export async function removeApiKey(id: string): Promise<void> {
-  const store = db();
-  const i = store.admin_api_keys.findIndex((k) => k.id === id);
-  if (i >= 0) store.admin_api_keys.splice(i, 1);
-  notifyChanged();
-  return resolveFixture(undefined);
+  // Revoked, not deleted: the key's call history and failure count are the
+  // audit trail, and a DELETE would take them with it.
+  const rows = unwrap<{ id: string }[]>(
+    await supabase().from('admin_api_keys').update({ status: 'revoked' }).eq('id', id).select('id'),
+    'That API key',
+  );
+  requireAffected(rows, 'That API key');
 }
 
 // --- slash commands --------------------------------------------------------
@@ -205,92 +226,103 @@ export interface SlashCommandUsage {
   usage_count: number;
 }
 
-const USAGE: Record<string, number> = {
-  '/today': 1904, '/pending': 1120, '/done': 2671, '/wellness': 1488, '/help': 640, '/streak': 203,
-};
-
 export async function listSlashCommands(): Promise<SlashCommandUsage[]> {
-  const rows = db()
-    .admin_slash_commands.map((c) => ({
-      id: c.id, command: c.command, description: c.description,
-      is_enabled: c.is_enabled, usage_count: USAGE[c.command] ?? 0,
-    }))
-    .sort((a, b) => a.command.localeCompare(b.command));
-  return resolveFixture(rows, []);
+  const { data, error } = await supabase().rpc('admin_slash_command_usage');
+  if (error) throw adminError(error);
+
+  const usage = (data ?? []) as {
+    command: string; description: string; is_enabled: boolean; usage_count: number;
+  }[];
+  if (usage.length === 0) return [];
+
+  // The usage RPC returns no id — it is keyed by command. The screen needs the
+  // row id to edit and delete, so the ids come from the table (which admins can
+  // read) and are joined on the command string, which is unique.
+  const rows = unwrap<{ id: string; command: string }[]>(
+    await supabase().from('admin_slash_commands').select('id, command'),
+    'The slash commands',
+  );
+  const idByCommand = new Map(rows.map((r) => [r.command, r.id]));
+
+  return usage.map((u) => ({
+    id: idByCommand.get(u.command) ?? u.command,
+    command: u.command,
+    description: u.description,
+    is_enabled: u.is_enabled,
+    usage_count: Number(u.usage_count),
+  }));
 }
 
 export async function upsertSlashCommand(input: {
   id?: string; command: string; description: string; is_enabled: boolean;
 }): Promise<AdminSlashCommandsRow> {
-  const store = db();
-  const existing = input.id ? store.admin_slash_commands.find((c) => c.id === input.id) : undefined;
-  if (existing) {
-    Object.assign(existing, {
-      command: input.command, description: input.description,
-      is_enabled: input.is_enabled, updated_at: nowISO(),
-    });
-    notifyChanged();
-    return resolveFixture(existing);
+  const { id, ...values } = input;
+
+  if (id) {
+    const rows = unwrap<AdminSlashCommandsRow[]>(
+      await supabase().from('admin_slash_commands').update(values).eq('id', id).select('*'),
+      'That command',
+    );
+    return requireAffected(rows, 'That command');
   }
-  const row: AdminSlashCommandsRow = {
-    id: fixtureId('scmd'), command: input.command, description: input.description,
-    is_enabled: input.is_enabled, created_at: nowISO(), updated_at: nowISO(),
-  };
-  store.admin_slash_commands.push(row);
-  notifyChanged();
-  return resolveFixture(row);
+
+  return unwrap<AdminSlashCommandsRow>(
+    await supabase().from('admin_slash_commands').insert(values).select('*').single(),
+    'That command',
+  );
 }
 
 export async function deleteSlashCommand(id: string): Promise<void> {
-  const store = db();
-  const i = store.admin_slash_commands.findIndex((c) => c.id === id);
-  if (i >= 0) store.admin_slash_commands.splice(i, 1);
-  notifyChanged();
-  return resolveFixture(undefined);
+  const rows = unwrap<{ id: string }[]>(
+    await supabase().from('admin_slash_commands').delete().eq('id', id).select('id'),
+    'That command',
+  );
+  requireAffected(rows, 'That command');
 }
 
 // --- realtime activity feed ------------------------------------------------
 export async function listActivity(limit = 20): Promise<ActivityEventsRow[]> {
-  const rows = [...db().activity_events]
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, limit);
-  return resolveFixture(rows, []);
+  return unwrap<ActivityEventsRow[]>(
+    await supabase()
+      .from('activity_events')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(limit),
+    'The activity feed',
+  );
 }
 
-const LIVE_EVENTS: [string, string, string | null][] = [
-  ['task_completed', 'Task completed: Read 20 pages', 'priority Low, source manual'],
-  ['telegram_command', 'Viewed today via Telegram', '/today'],
-  ['signup', 'Meera Krishnan signed up', 'meera.k@vitstudent.ac.in'],
-  ['ai_review_generated', 'weekly AI review generated', '388ms'],
-  ['routine_created', 'Routine created: Evening wind-down', 'daily at 22:30'],
-  ['task_completed', 'Task completed: Gym', 'priority Normal, source routine'],
-];
-
 /**
- * Stands in for `supabase.channel(...).on('postgres_changes', ...)`.
+ * Live INSERTs on `activity_events`, which Phase 1 added to the
+ * `supabase_realtime` publication.
  *
- * Deliberately shaped as a subscription with an unsubscribe function rather
- * than a polling loop, because that is the shape Phase 3 needs — swapping it
- * means replacing the body, not restructuring the caller.
+ * Realtime respects RLS: the channel only delivers rows the subscriber's own
+ * JWT can select, so a student subscribing to this channel receives nothing
+ * rather than being refused loudly. That is the correct behaviour and §6.4 tests
+ * it — a non-admin gets an empty stream, not other people's activity.
+ *
+ * The second parameter is retained from Phase 2's signature (it was the fixture
+ * poll interval) so every caller compiles unchanged; it is unused here because a
+ * real subscription is push-based.
  */
 export function subscribeActivity(
   onEvent: (event: ActivityEventsRow) => void,
-  intervalMs = 4000,
+  _intervalMs = 4000,
 ): () => void {
-  let i = 0;
-  const timer = setInterval(() => {
-    const seed = LIVE_EVENTS[i % LIVE_EVENTS.length]!;
-    i += 1;
-    onEvent({
-      id: fixtureId('actv'),
-      event_type: seed[0],
-      user_id: null,
-      summary: seed[1],
-      detail: seed[2],
-      created_at: nowISO(),
-    });
-  }, intervalMs);
-  return () => clearInterval(timer);
+  void _intervalMs;
+
+  const channel = supabase()
+    .channel('activity')
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'activity_events' },
+      (payload) => onEvent(payload.new as ActivityEventsRow),
+    )
+    .subscribe();
+
+  return () => {
+    void supabase().removeChannel(channel);
+  };
 }
 
 // --- analytics -------------------------------------------------------------
@@ -302,15 +334,45 @@ export interface AnalyticsSeries {
   activeDaily: number[];
 }
 
-export async function getAnalytics(): Promise<AnalyticsSeries> {
-  return resolveFixture<AnalyticsSeries>(
-    {
-      labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-      interactions: [62, 71, 68, 80, 76, 44, 58],
-      aiRequests: [28, 34, 31, 42, 38, 19, 25],
-      registered: [55, 58, 61, 66, 70, 72, 78],
-      activeDaily: [41, 48, 45, 57, 52, 30, 39],
-    },
-    { labels: [], interactions: [], aiRequests: [], registered: [], activeDaily: [] },
-  );
+interface TimeseriesRow {
+  day: string;
+  interactions: number;
+  ai_requests: number;
+  active_users: number;
+  registered: number;
+}
+
+/**
+ * Backed by `admin_engagement_timeseries` — the one backend function added in
+ * Phase 3. See the migration for exactly what each series counts and why the
+ * definitions match `admin_platform_kpis()` rather than being chosen freely.
+ *
+ * The default window is the last 7 days, which is what both screens plot and
+ * what Phase 2's fixture returned, so the charts keep their shape.
+ */
+export async function getAnalytics(
+  from = addDays(today(), -6),
+  to = today(),
+): Promise<AnalyticsSeries> {
+  const { data, error } = await supabase().rpc('admin_engagement_timeseries', {
+    p_start_date: from, p_end_date: to,
+  });
+  if (error) throw adminError(error);
+
+  const rows = (data ?? []) as TimeseriesRow[];
+  return {
+    // Weekday initials for a week-long window; a longer one would repeat them,
+    // so anything past 7 days falls back to the date.
+    labels: rows.map((r) =>
+      rows.length <= 7
+        ? new Date(`${r.day}T00:00:00Z`).toLocaleDateString('en-US', {
+            weekday: 'short', timeZone: 'UTC',
+          })
+        : r.day.slice(5),
+    ),
+    interactions: rows.map((r) => Number(r.interactions)),
+    aiRequests: rows.map((r) => Number(r.ai_requests)),
+    registered: rows.map((r) => Number(r.registered)),
+    activeDaily: rows.map((r) => Number(r.active_users)),
+  };
 }

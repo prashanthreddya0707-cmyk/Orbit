@@ -10,7 +10,9 @@ import { Modal } from '@/components/core/Modal';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { Heatmap, type HeatmapDay } from '@/components/data/Heatmap';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
+import { useInvalidate } from '@/lib/state/use-orbit-query';
 import { useToast } from '@/lib/state/toast';
 import * as routinesApi from '@/lib/data/routines';
 import { fieldErrors, routineBuilderSchema, routineSchema } from '@/lib/schemas';
@@ -36,8 +38,9 @@ const CADENCE_LABEL: Record<string, string> = {
  */
 export function RoutinesScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { showToast } = useToast();
-  const routines = useFixtureData(() => routinesApi.listRoutines());
-  const instances = useFixtureData(() => routinesApi.listRoutineInstances());
+  const routines = useOrbitQuery(qk.routineList(), () => routinesApi.listRoutines());
+  const instances = useOrbitQuery(qk.routineInstances(), () => routinesApi.listRoutineInstances());
+  const invalidate = useInvalidate();
   const [createOpen, setCreateOpen] = React.useState(false);
   const [builderOpen, setBuilderOpen] = React.useState(false);
   const [expanded, setExpanded] = React.useState<string | null>(null);
@@ -47,6 +50,11 @@ export function RoutinesScreen({ onNavigate }: { onNavigate: (path: string) => v
 
   const recover = async (instanceId: string, status: 'do_later' | 'rescheduled' | 'skipped' | 'done') => {
     await routinesApi.resolveRoutineInstance(instanceId, status);
+    // Both the routine and its instances, per §5: the streak lives on the
+    // routine row and the RPC just changed it, so refetching only the instance
+    // list would leave a stale streak number beside a freshly-resolved
+    // occurrence. Wellness too, because a completion credits any linked metric.
+    await invalidate(qk.routines(), qk.wellness(), qk.tasks());
     const messages: Record<typeof status, string> = {
       do_later: 'Kept open for later today.',
       rescheduled: 'Rescheduled — your streak is untouched.',
@@ -177,12 +185,20 @@ export function RoutinesScreen({ onNavigate }: { onNavigate: (path: string) => v
       <RoutineModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        onSaved={(name) => { setCreateOpen(false); showToast(`${name} created.`); }}
+        onSaved={async (name) => {
+          setCreateOpen(false);
+          await invalidate(qk.routines());
+          showToast(`${name} created.`);
+        }}
       />
       <BuildMyRoutineModal
         open={builderOpen}
         onClose={() => setBuilderOpen(false)}
-        onSaved={(name) => { setBuilderOpen(false); showToast(`${name} created.`); }}
+        onSaved={async (name) => {
+          setBuilderOpen(false);
+          await invalidate(qk.routines());
+          showToast(`${name} created.`);
+        }}
       />
     </ScreenStates>
   );
@@ -202,7 +218,7 @@ function RoutineModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onSaved: (name: string) => void;
+  onSaved: (name: string) => void | Promise<void>;
   routine?: RoutinesRow;
 }) {
   const [values, setValues] = React.useState({
@@ -249,7 +265,7 @@ function RoutineModal({
         ...parsed.data,
         scheduled_time: `${parsed.data.scheduled_time}:00`,
       });
-      onSaved(parsed.data.name);
+      await onSaved(parsed.data.name);
     } finally {
       setSaving(false);
     }
@@ -381,7 +397,7 @@ function BuildMyRoutineModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onSaved: (name: string) => void;
+  onSaved: (name: string) => void | Promise<void>;
 }) {
   const [prompt, setPrompt] = React.useState('');
   const [plan, setPlan] = React.useState<{ name: string; rationale: string; steps: [string, string][] } | null>(null);
@@ -425,7 +441,7 @@ function BuildMyRoutineModal({
         wellness_metric: null,
         wellness_metric_amount: null,
       });
-      onSaved(plan.name);
+      await onSaved(plan.name);
     } finally {
       setSaving(false);
     }

@@ -9,7 +9,9 @@ import { ProgressBar } from '@/components/data/ProgressBar';
 import { ProgressRing } from '@/components/data/ProgressRing';
 import { Sparkline } from '@/components/data/Sparkline';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
+import { useInvalidate } from '@/lib/state/use-orbit-query';
 import { useToast } from '@/lib/state/toast';
 import * as wellnessApi from '@/lib/data/wellness';
 import type { WellnessMetric } from '@/lib/types/database';
@@ -43,12 +45,13 @@ const METRICS: {
 
 export function WellnessScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { showToast } = useToast();
-  const entry = useFixtureData(() => wellnessApi.getWellnessEntry(today()));
-  const goals = useFixtureData(() => wellnessApi.getWellnessGoals());
-  const score = useFixtureData(() => wellnessApi.getWellnessScore(today()));
-  const history = useFixtureData(() => wellnessApi.listWellnessScores());
-  const insight = useFixtureData(() => wellnessApi.getWellnessInsight(today()));
-  const risk = useFixtureData(() => wellnessApi.getWellnessRisk());
+  const entry = useOrbitQuery(qk.wellnessEntry(today()), () => wellnessApi.getWellnessEntry(today()));
+  const goals = useOrbitQuery(qk.wellnessGoals(), () => wellnessApi.getWellnessGoals());
+  const score = useOrbitQuery(qk.wellnessScore(today()), () => wellnessApi.getWellnessScore(today()));
+  const history = useOrbitQuery(qk.wellnessScores(), () => wellnessApi.listWellnessScores());
+  const insight = useOrbitQuery(qk.wellnessInsight(today()), () => wellnessApi.getWellnessInsight(today()));
+  const risk = useOrbitQuery(qk.wellnessRisk(), () => wellnessApi.getWellnessRisk());
+  const invalidate = useInvalidate();
 
   const loading = entry.loading || goals.loading || score.loading;
   const error = entry.error ?? goals.error ?? score.error;
@@ -73,6 +76,12 @@ export function WellnessScreen({ onNavigate }: { onNavigate: (path: string) => v
 
   const log = async (metric: WellnessMetric, amount: number, label: string) => {
     await wellnessApi.logWellness(metric, amount);
+    // The score is computed by wellness_score() in the database, so it is
+    // refetched rather than recalculated here. `wellness-score.ts` mirrors the
+    // formula for immediate feedback, but a mirrored guess must never be left
+    // sitting as if it were the final number — that is what this invalidation
+    // prevents.
+    await invalidate(qk.wellness());
     showToast(`Logged ${label}.`);
   };
 

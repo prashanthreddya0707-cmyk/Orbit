@@ -7,7 +7,9 @@ import { Card } from '@/components/core/Card';
 import { TabPanel, Tabs } from '@/components/core/Tabs';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
+import { useInvalidate } from '@/lib/state/use-orbit-query';
 import * as reviewsApi from '@/lib/data/reviews';
 import type { AiReviewKind } from '@/lib/types/database';
 
@@ -21,12 +23,18 @@ import type { AiReviewKind } from '@/lib/types/database';
  */
 export function ReviewScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [kind, setKind] = React.useState<AiReviewKind>('daily');
-  const review = useFixtureData(() => reviewsApi.getReview(kind), [kind]);
-  const chat = useFixtureData(
-    () => (review.data ? reviewsApi.listChat(review.data.id) : Promise.resolve([])),
-    [review.data?.id],
+  const review = useOrbitQuery(qk.review(kind), () => reviewsApi.getReview(kind));
+  const reviewId = review.data?.id;
+  const chat = useOrbitQuery(
+    qk.chat(reviewId ?? 'none'),
+    () => reviewsApi.listChat(reviewId!),
+    // Disabled until the review it belongs to has loaded, rather than resolving
+    // to an empty array — an empty array would cache as a real answer and the
+    // thread would stay blank after the review arrived.
+    { enabled: Boolean(reviewId) },
   );
 
+  const invalidate = useInvalidate();
   const [draft, setDraft] = React.useState('');
   const [thinking, setThinking] = React.useState(false);
 
@@ -36,6 +44,9 @@ export function ReviewScreen({ onNavigate }: { onNavigate: (path: string) => voi
     setThinking(true);
     try {
       await reviewsApi.sendChatMessage(review.data.id, text.trim());
+      // Both rows were written server-side by the Edge Function, so the thread
+      // is re-read rather than appended to locally.
+      await invalidate(qk.chat(review.data.id));
     } finally {
       setThinking(false);
     }

@@ -9,7 +9,8 @@ import { ConfirmDialog, Modal } from '@/components/core/Modal';
 import { Toggle } from '@/components/core/Toggle';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
 import { useToast } from '@/lib/state/toast';
 import * as adminApi from '@/lib/data/admin';
 import { fieldErrors, slashCommandSchema } from '@/lib/schemas';
@@ -24,7 +25,7 @@ import { fieldErrors, slashCommandSchema } from '@/lib/schemas';
  */
 export function AdminCommandsScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { showToast } = useToast();
-  const commands = useFixtureData(() => adminApi.listSlashCommands());
+  const commands = useOrbitQuery(qk.adminCommands(), () => adminApi.listSlashCommands());
   const [editing, setEditing] = React.useState<adminApi.SlashCommandUsage | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState<adminApi.SlashCommandUsage | null>(null);

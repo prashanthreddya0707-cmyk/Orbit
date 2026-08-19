@@ -6,7 +6,8 @@ import { Bell } from 'lucide-react';
 import { AppShell } from './AppShell';
 import { RouteGuard } from './RouteGuard';
 import { IconButton } from '@/components/core/IconButton';
-import { useFixtureData } from '@/lib/state/use-fixture-data';
+import { useOrbitQuery } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
 import * as notificationsApi from '@/lib/data/notifications';
 
 /** Wraps every signed-in student screen: guard, shell, unread badge. */
@@ -19,7 +20,7 @@ export function StudentPage({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const unread = useFixtureData(() => notificationsApi.getUnreadCount());
+  const unread = useOrbitQuery(qk.unreadCount(), () => notificationsApi.getUnreadCount());
 
   return (
     <RouteGuard requires="onboarded-student" onRedirect={(path) => router.push(path)}>
