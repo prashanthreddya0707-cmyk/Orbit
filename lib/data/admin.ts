@@ -206,14 +206,42 @@ export async function addApiKey(input: {
   };
 }
 
+/** Raised when the backend has no path for something the UI offers. */
+export class NotImplementedOnBackendError extends DataError {
+  constructor(message: string) {
+    super(message, 'no_backend_path');
+    this.name = 'NotImplementedOnBackendError';
+  }
+}
+
+/**
+ * BLOCKED — see the Phase 3 handoff, "Open issues".
+ *
+ * The §2 integration map specifies
+ * `from('admin_api_keys').update({ status: 'revoked' })`, and that path does not
+ * exist: Phase 1's `revoke all on public.admin_api_keys from anon, authenticated`
+ * removed every client grant on the table, deliberately, so that `encrypted_key`
+ * is unreachable from any browser. Writes are therefore impossible too, and
+ * Phase 1 shipped `add_api_key()` without a matching revoke function.
+ *
+ * There are three ways to close this and only one of them is right:
+ *   - widen the table grant — no; it would expose the ciphertext column;
+ *   - do the UPDATE from a server route with the service-role key — no; that
+ *     bypasses the database's own authorization, which Phase 3 §0 forbids;
+ *   - add a `revoke_api_key(uuid)` SECURITY DEFINER RPC gated on
+ *     `is_admin_session()`, mirroring `add_api_key()` exactly.
+ *
+ * The third is correct and is a *second* backend change, and Phase 3 sanctions
+ * exactly one. So this reports the gap accurately rather than half-working, and
+ * the handoff carries the migration ready to apply. Revoking a key meanwhile is
+ * a one-line SQL statement an operator can run.
+ */
 export async function removeApiKey(id: string): Promise<void> {
-  // Revoked, not deleted: the key's call history and failure count are the
-  // audit trail, and a DELETE would take them with it.
-  const rows = unwrap<{ id: string }[]>(
-    await supabase().from('admin_api_keys').update({ status: 'revoked' }).eq('id', id).select('id'),
-    'That API key',
+  void id;
+  throw new NotImplementedOnBackendError(
+    'Revoking a key needs a backend function that has not been added yet. ' +
+      'Until it is, a key can be revoked directly in the database.',
   );
-  requireAffected(rows, 'That API key');
 }
 
 // --- slash commands --------------------------------------------------------

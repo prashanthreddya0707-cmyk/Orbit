@@ -52,11 +52,17 @@ async function invokeError(error: unknown): Promise<DataError> {
   const context = (error as { context?: Response }).context;
   if (context && typeof context.json === 'function') {
     try {
-      const body = (await context.json()) as { error?: string; message?: string };
-      if (body?.error === 'ai_unavailable') {
+      // The shape the functions actually return, from _shared/http.ts:
+      //   { error: { code, message }, request_id }
+      const body = (await context.json()) as {
+        error?: { code?: string; message?: string };
+      };
+      const code = body?.error?.code ?? null;
+
+      if (code === 'ai_unavailable') {
         return new DataError(AI_UNAVAILABLE_COPY, 'ai_unavailable');
       }
-      if (body?.message) return new DataError(body.message, body.error ?? null);
+      if (body?.error?.message) return new DataError(body.error.message, code);
     } catch {
       // Non-JSON body — fall through to the generic message below.
     }

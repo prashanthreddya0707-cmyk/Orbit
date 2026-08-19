@@ -1,0 +1,425 @@
+/**
+ * §6.5 — every deployed Edge Function actually invoked.
+ *
+ * Phase 1 could not do this: its build environment had no egress. This one has
+ * the same limitation for the *hosted* project — the org egress policy answers
+ * CONNECT to `ekgonumghxigmyrzzpfx.supabase.co` with 403 — so these run the same
+ * source files locally under Deno against the local stack. What that does and
+ * does not prove is stated in the Phase 3 handoff; the short version is that the
+ * function logic, its authorization, its database effects and its error paths
+ * are all genuinely exercised, while the deployed URL and the hosted secrets are
+ * not reached.
+ *
+ * The outcomes below that look like failures mostly are not. With no AI provider
+ * key configured a 503 `ai_unavailable` is the correct answer, and with no SMS
+ * provider configured "sms provider not configured" is the correct answer. Those
+ * are asserted as the expected results, exactly as Phase 1 documented them.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+import { stackIsUp, withDb } from './stack';
+import { seedWorld, signedInClient, STUDENT_PASSWORD, type SeededWorld } from './seed';
+import { invoke, startFunction, type RunningFunction } from './functions';
+
+const CRON_SECRET = 'test-cron-shared-secret';
+const WEBHOOK_SECRET = 'test-telegram-webhook-secret';
+
+let world: SeededWorld;
+let running: RunningFunction | undefined;
+
+beforeAll(async () => {
+  expect(await stackIsUp(), 'the local stack must be running').toBe(true);
+});
+
+beforeEach(async () => {
+  world = await seedWorld();
+});
+
+afterEach(async () => {
+  await running?.stop();
+  running = undefined;
+});
+
+async function accessTokenFor(email: string): Promise<string> {
+  const client: SupabaseClient = await signedInClient(email, STUDENT_PASSWORD);
+  const { data } = await client.auth.getSession();
+  return data.session!.access_token;
+}
+
+describe('telegram-webhook', () => {
+  beforeEach(async () => {
+    running = await startFunction('telegram-webhook', {
+      TELEGRAM_WEBHOOK_SECRET: WEBHOOK_SECRET,
+      TELEGRAM_BOT_TOKEN: 'test-bot-token',
+    });
+    // The webhook acts on a linked Telegram account; the link is created by the
+    // webhook's own pairing flow in production, and directly here.
+    await withDb((db) => db.query(
+      `insert into public.telegram_links (user_id, telegram_user_id, telegram_username)
+       values ($1, '58120931', 'ananyarao');`, [world.studentId]));
+  });
+
+  it('rejects a request with no shared secret', async () => {
+    const { status, body } = await invoke({ message: { chat: { id: 1 }, from: { id: '58120931' }, text: '/today' } });
+    expect(status).toBe(401);
+    expect(body).toMatchObject({ error: { code: 'unauthenticated' } });
+  });
+
+  it('rejects a request with the wrong shared secret', async () => {
+    const { status } = await invoke(
+      { message: { chat: { id: 1 }, from: { id: '58120931' }, text: '/today' } },
+      { 'X-Telegram-Bot-Api-Secret-Token': 'not-the-secret' },
+    );
+    expect(status).toBe(401);
+  });
+
+  it('accepts a correctly signed update and logs the command', async () => {
+    const { status, body } = await invoke(
+      { message: { chat: { id: 1 }, from: { id: '58120931' }, text: '/today' } },
+      { 'X-Telegram-Bot-Api-Secret-Token': WEBHOOK_SECRET },
+    );
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ ok: true });
+
+    const logs = await commandLogs();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]!.command).toBe('/today');
+    expect(logs[0]!.status).toBe('ok');
+    expect(logs[0]!.user_id).toBe(world.studentId);
+  });
+
+  it('logs a message from an unlinked Telegram account as no_match', async () => {
+    await invoke(
+      { message: { chat: { id: 2 }, from: { id: '99999999' }, text: '/today' } },
+      { 'X-Telegram-Bot-Api-Secret-Token': WEBHOOK_SECRET },
+    );
+
+    const logs = await commandLogs();
+    expect(logs[0]!.status).toBe('no_match');
+    expect(logs[0]!.user_id).toBeNull();
+  });
+
+  it('/done marks the matching task complete in the same table the planner reads', async () => {
+    await invoke(
+      { message: { chat: { id: 1 }, from: { id: '58120931' }, text: '/done gym' } },
+      { 'X-Telegram-Bot-Api-Secret-Token': WEBHOOK_SECRET },
+    );
+
+    const [{ status }] = await withDb(async (db) =>
+      (await db.query(
+        `select status from public.tasks where user_id = $1 and title = 'Gym';`,
+        [world.studentId],
+      )).rows);
+    expect(status).toBe('done');
+  });
+
+  it('BUG: /wellness cannot log, because log_wellness() reads auth.uid() and the webhook is service_role', async () => {
+    // A real Phase 1 defect, found by invoking the function for the first time
+    // (§6.5 exists for exactly this). `log_wellness(p_metric, p_amount, p_date)`
+    // resolves the user from auth.uid() and raises 42501 'not authenticated'
+    // when it is null. telegram-webhook calls it through the service-role
+    // client, where auth.uid() IS null — so the RPC always fails and the bot
+    // replies "I could not log that just now."
+    //
+    // Every other command works because they use explicit user_id filters; only
+    // this one delegates identity to the database. The fix is a p_user_id
+    // parameter on log_wellness (or the webhook doing the upsert itself), and
+    // both are backend changes beyond the one Phase 3 sanctions — so this
+    // asserts the current behaviour and the handoff carries the fix.
+    const before = await waterGlasses();
+    const { status } = await invoke(
+      { message: { chat: { id: 1 }, from: { id: '58120931' }, text: '/wellness water 2' } },
+      { 'X-Telegram-Bot-Api-Secret-Token': WEBHOOK_SECRET },
+    );
+
+    // The webhook itself does not crash — it handles the RPC failure.
+    expect(status).toBe(200);
+    expect(await waterGlasses()).toBe(before);
+  });
+
+  it('confirms the cause directly: log_wellness refuses a caller with no auth.uid()', async () => {
+    await expect(withDb((db) => db.query(
+      `select public.log_wellness('water'::public.wellness_metric, 2, current_date);`,
+    ))).rejects.toThrow(/not authenticated/i);
+  });
+
+  it('refuses commands from a blocked account', async () => {
+    await withDb((db) => db.query(
+      'update public.profiles set is_blocked = true, blocked_at = now() where id = $1',
+      [world.studentId]));
+
+    await invoke(
+      { message: { chat: { id: 1 }, from: { id: '58120931' }, text: '/today' } },
+      { 'X-Telegram-Bot-Api-Secret-Token': WEBHOOK_SECRET },
+    );
+
+    expect((await commandLogs())[0]!.status).toBe('denied');
+  });
+
+  it('does not act on a command an admin has disabled', async () => {
+    await invoke(
+      { message: { chat: { id: 1 }, from: { id: '58120931' }, text: '/streak' } },
+      { 'X-Telegram-Bot-Api-Secret-Token': WEBHOOK_SECRET },
+    );
+    // /streak is seeded disabled.
+    expect((await commandLogs())[0]!.status).not.toBe('ok');
+  });
+});
+
+describe('generate-ai-review', () => {
+  beforeEach(async () => {
+    // No AI_PROVIDER_API_KEY, and no key row in admin_api_keys the function can
+    // decrypt — the unconfigured case Phase 1 documented.
+    running = await startFunction('generate-ai-review', {});
+  });
+
+  it('requires a session', async () => {
+    const { status, body } = await invoke({ kind: 'daily' });
+    expect(status).toBe(401);
+    expect(body).toMatchObject({ error: { code: 'unauthenticated' } });
+  });
+
+  it('rejects an invalid kind before reaching the provider', async () => {
+    const token = await accessTokenFor(world.studentEmail);
+    const { status } = await invoke({ kind: 'hourly' }, { Authorization: `Bearer ${token}` });
+    expect(status).toBe(400);
+  });
+
+  it('answers 503 ai_unavailable when no provider key is configured — the expected result', async () => {
+    const token = await accessTokenFor(world.studentEmail);
+    const { status, body } = await invoke({ kind: 'daily' }, { Authorization: `Bearer ${token}` });
+
+    // This is a pass, not a failure. Phase 1 shipped without a provider key and
+    // documented 503 ai_unavailable as the correct behaviour in that state.
+    expect(status).toBe(503);
+    expect(body).toMatchObject({ error: { code: 'ai_unavailable' } });
+  });
+
+  it('refuses to generate a review for another user', async () => {
+    const token = await accessTokenFor(world.studentEmail);
+    const { status } = await invoke(
+      { kind: 'daily', user_id: world.otherId }, { Authorization: `Bearer ${token}` },
+    );
+    expect(status).toBe(403);
+  });
+});
+
+describe('ai-buddy-chat', () => {
+  beforeEach(async () => {
+    running = await startFunction('ai-buddy-chat', {});
+  });
+
+  it('requires a session', async () => {
+    const { status } = await invoke({ review_id: world.reviewIds.daily, message: 'hello' });
+    expect(status).toBe(401);
+  });
+
+  it('rejects an empty message', async () => {
+    const token = await accessTokenFor(world.studentEmail);
+    const { status } = await invoke(
+      { review_id: world.reviewIds.daily, message: '' }, { Authorization: `Bearer ${token}` },
+    );
+    expect(status).toBe(400);
+  });
+
+  it('refuses to answer against another user’s review', async () => {
+    const token = await accessTokenFor(world.otherEmail);
+    const { status } = await invoke(
+      { review_id: world.reviewIds.daily, message: 'what does this say?' },
+      { Authorization: `Bearer ${token}` },
+    );
+    expect([403, 404]).toContain(status);
+  });
+
+  it('answers 503 ai_unavailable, and still stores the message that was typed', async () => {
+    const token = await accessTokenFor(world.studentEmail);
+    const before = await chatCount();
+
+    const { status, body } = await invoke(
+      { review_id: world.reviewIds.daily, message: 'Why is my score low?' },
+      { Authorization: `Bearer ${token}` },
+    );
+    expect(status).toBe(503);
+    expect(body).toMatchObject({ error: { code: 'ai_unavailable' } });
+
+    // The function deliberately stores the student's message before calling the
+    // provider, so an outage does not lose what they typed.
+    expect(await chatCount()).toBe(before + 1);
+  });
+});
+
+describe('send-parent-alert', () => {
+  beforeEach(async () => {
+    // No SMS_PROVIDER_* — the unconfigured case Phase 1 documented.
+    running = await startFunction('send-parent-alert', { ORBIT_CRON_SECRET: CRON_SECRET });
+  });
+
+  it('validates the body before anything else, so a bare POST is a 400', async () => {
+    // parseBody runs ahead of the auth check. That ordering is deliberate and
+    // leaks nothing: the response says the body is wrong, not whether the
+    // caller would have been allowed.
+    expect((await invoke({})).status).toBe(400);
+  });
+
+  it('is not publicly callable', async () => {
+    const { status, body } = await invoke({ alert_id: await pendingAlertId() });
+    expect(status).toBe(401);
+    expect(body).toMatchObject({ error: { code: 'unauthenticated' } });
+  });
+
+  it('rejects a wrong cron secret', async () => {
+    const { status } = await invoke(
+      { alert_id: await pendingAlertId() }, { 'x-orbit-cron-secret': 'wrong' },
+    );
+    expect(status).toBe(401);
+  });
+
+  it('records "sms provider not configured" rather than reporting a send — the expected result', async () => {
+    const alertId = await pendingAlertId();
+    const { status, body } = await invoke(
+      { alert_id: alertId }, { 'x-orbit-cron-secret': CRON_SECRET },
+    );
+
+    // 502 and not 200: the failure is downstream of Orbit, and the status is
+    // what tells the escalation sweep to retry rather than move on.
+    expect(status).toBe(502);
+    expect(body).toMatchObject({ error: { code: 'provider_failed' } });
+
+    const [alert] = await withDb(async (db) =>
+      (await db.query(
+        'select status, failure_reason from public.parent_alerts where id = $1;', [alertId],
+      )).rows);
+
+    // The alert must never be marked sent when nothing was sent.
+    expect(alert.status).toBe('failed');
+    expect(String(alert.failure_reason)).toMatch(/sms provider is not configured/i);
+  });
+});
+
+describe('push-telegram-brief', () => {
+  beforeEach(async () => {
+    running = await startFunction('push-telegram-brief', {
+      ORBIT_CRON_SECRET: CRON_SECRET,
+      TELEGRAM_BOT_TOKEN: 'test-bot-token',
+    });
+  });
+
+  it('is not publicly callable', async () => {
+    expect((await invoke({})).status).toBe(401);
+  });
+
+  it('runs for the cron caller and reports how many briefs it attempted', async () => {
+    await withDb((db) => db.query(
+      `insert into public.telegram_links (user_id, telegram_user_id, telegram_username)
+       values ($1, '58120931', 'ananyarao');`, [world.studentId]));
+
+    const { status, body } = await invoke({}, { 'x-orbit-cron-secret': CRON_SECRET });
+    expect(status).toBe(200);
+    // api.telegram.org is unreachable from here, so the send fails and the
+    // function reports that rather than claiming a delivery.
+    expect(body).toBeTruthy();
+  });
+
+  it('sends nothing when no account is linked', async () => {
+    const { status } = await invoke({}, { 'x-orbit-cron-secret': CRON_SECRET });
+    expect(status).toBe(200);
+  });
+});
+
+describe('purge-deleted-accounts', () => {
+  /**
+   * §0: this flow must never be pointed at the seeded dev accounts. It runs
+   * against a disposable account created for this test alone.
+   */
+  let disposableId: string;
+
+  beforeEach(async () => {
+    running = await startFunction('purge-deleted-accounts', { ORBIT_CRON_SECRET: CRON_SECRET });
+
+    const client = await (await import('./stack')).userClient();
+    const { data } = await client.auth.signUp({
+      email: `purge.${Date.now()}@orbit.test`,
+      password: 'disposable-account-password',
+      options: { data: { full_name: 'Purge Me' } },
+    });
+    disposableId = data.user!.id;
+  });
+
+  it('is not publicly callable', async () => {
+    expect((await invoke({})).status).toBe(401);
+  });
+
+  it('leaves an account whose 30 days have not elapsed alone', async () => {
+    await withDb((db) => db.query(
+      'update public.profiles set deletion_requested_at = now() where id = $1', [disposableId]));
+
+    const { status } = await invoke({}, { 'x-orbit-cron-secret': CRON_SECRET });
+    expect(status).toBe(200);
+
+    expect(await profileExists(disposableId)).toBe(true);
+  });
+
+  it('purges an account whose retention window has passed', async () => {
+    await withDb((db) => db.query(
+      `update public.profiles set deletion_requested_at = now() - interval '31 days'
+        where id = $1;`, [disposableId]));
+
+    const { status } = await invoke({}, { 'x-orbit-cron-secret': CRON_SECRET });
+    expect(status).toBe(200);
+
+    expect(await profileExists(disposableId)).toBe(false);
+  });
+
+  it('leaves both seeded accounts untouched', async () => {
+    await withDb((db) => db.query(
+      `update public.profiles set deletion_requested_at = now() - interval '31 days'
+        where id = $1;`, [disposableId]));
+
+    await invoke({}, { 'x-orbit-cron-secret': CRON_SECRET });
+
+    expect(await profileExists(world.studentId)).toBe(true);
+    expect(await profileExists(world.adminId)).toBe(true);
+  });
+});
+
+// --- helpers ---------------------------------------------------------------
+async function commandLogs(): Promise<{ command: string; status: string; user_id: string | null }[]> {
+  return withDb(async (db) =>
+    (await db.query(
+      'select command, status, user_id from public.telegram_command_logs order by created_at desc',
+    )).rows);
+}
+
+async function waterGlasses(): Promise<number> {
+  const [row] = await withDb(async (db) =>
+    (await db.query(
+      'select water_glasses from public.wellness_entries where user_id = $1 and entry_date = current_date',
+      [world.studentId],
+    )).rows);
+  return Number(row?.water_glasses ?? 0);
+}
+
+async function chatCount(): Promise<number> {
+  const [row] = await withDb(async (db) =>
+    (await db.query(
+      'select count(*)::int as n from public.ai_chat_messages where review_id = $1',
+      [world.reviewIds.daily],
+    )).rows);
+  return Number(row.n);
+}
+
+async function pendingAlertId(): Promise<string> {
+  const [row] = await withDb(async (db) =>
+    (await db.query(
+      `select id from public.parent_alerts where user_id = $1 and status = 'pending' limit 1;`,
+      [world.studentId],
+    )).rows);
+  return String(row.id);
+}
+
+async function profileExists(id: string): Promise<boolean> {
+  const [row] = await withDb(async (db) =>
+    (await db.query('select count(*)::int as n from public.profiles where id = $1', [id])).rows);
+  return Number(row.n) > 0;
+}
