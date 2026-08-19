@@ -1,4 +1,4 @@
-# Orbit — Backend (Phase 1)
+# Orbit
 
 Orbit is an AI-assisted planning, routine and wellness accountability platform
 for college students. Students build their own daily plan, hold recurring
@@ -6,14 +6,13 @@ routines, and track sleep, water, exercise and steps; an AI companion ("Buddy")
 offers observations and reviews but **never generates the plan**. A Telegram bot
 mirrors the app for lightweight logging and reminders.
 
-This repository contains **Phase 1 (the complete Supabase backend)** and
-**Phase 2 (the complete frontend, built against a fixture data layer)**.
+This repository contains the Supabase backend (Phase 1), the frontend
+(Phase 2), and the integration between them (Phase 3). It is a working
+application: every screen reads and writes through `lib/data/`, and every one of
+those functions calls the real Supabase API.
 
-Phase 2 is deliberately disconnected from the network: every screen reads and
-writes through `lib/data/`, whose functions mirror the real RPC and table shapes
-but are backed by an in-memory fixture store. Phase 3 replaces those function
-bodies with Supabase calls — the signatures, return shapes and callers do not
-change. See `docs/PHASE2_HANDOFF.md` for the function-by-function map.
+`docs/PHASE3_HANDOFF.md` is the current report — what was integrated, what was
+verified and with what output, and what is still broken. Read it first.
 
 ---
 
@@ -231,19 +230,43 @@ supabase/
   config.toml      CLI configuration
 scripts/
   generate-types.mjs  regenerates lib/types/database.ts from the migrations
-  local-db.sh      throwaway PostgreSQL cluster for the tests
+  local-db.sh      throwaway PostgreSQL cluster for the Phase 1 db tests
   supabase-shim.sql  local stand-in for the auth/storage schemas
-tests/             Vitest suites (see the table above)
+  local-stack.sh   real GoTrue + PostgREST + Postgres, for the integration suite
+  local-gateway.mjs  routes /auth/v1 and /rest/v1 onto those two services
+  local-functions.sh runs a deployed Edge Function source locally under Deno
+  e2e-env.sh       mints the local stack's keys for the Playwright run
+tests/             Vitest suites, plus tests/e2e for Playwright
 docs/
   PHASE1_HANDOFF.md  the backend report
   PHASE2_HANDOFF.md  the frontend report and the Phase 3 integration map
+  PHASE3_HANDOFF.md  the integration report — start here
 ```
 
 ---
 
-## Next: Phase 3 — integration
+## Testing
 
-`docs/PHASE2_HANDOFF.md` carries the function-by-function map from each
-`lib/data/` function to the Supabase call that replaces it, plus the decisions
-taken where the brief left room and the open issues Phase 3 should pick up
-first. `docs/PHASE1_HANDOFF.md` covers the backend it will connect to.
+```bash
+bash scripts/local-stack.sh up     # postgres + gotrue + postgrest + gateway
+npx vitest run                     # 778 tests
+
+source scripts/e2e-env.sh
+npx next build && npx next start -p 3100 &
+npx playwright test                # 46 tests, two breakpoints
+```
+
+The local stack runs the real Supabase server components against the project's
+own migrations, so the integration suite exercises real HTTP, real JWT
+verification and real RLS. It is a test harness and never touches a hosted
+project. `docs/PHASE3_HANDOFF.md` §4 sets out exactly what it does and does not
+cover.
+
+---
+
+## Next: Phase 4 — final QA
+
+`docs/PHASE3_HANDOFF.md` §5 lists the defects found and fixed, the four that
+need a backend change and were reported rather than patched, and §6 the open
+issues — the largest being that nothing has yet run against the hosted project
+over HTTP from an environment with egress.

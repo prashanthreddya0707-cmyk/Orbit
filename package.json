@@ -2,7 +2,7 @@
   "name": "orbit",
   "version": "0.1.0",
   "private": true,
-  "description": "Orbit — AI-assisted planning, routine and wellness accountability platform for college students. Phase 1: Supabase backend.",
+  "description": "Orbit \u2014 AI-assisted planning, routine and wellness accountability platform for college students. Next.js frontend on a Supabase backend.",
   "engines": {
     "node": ">=20"
   },
@@ -20,7 +20,11 @@
     "start": "next start",
     "lint": "next lint",
     "test:ui": "vitest run tests/ui tests/a11y",
-    "generate:types": "node scripts/generate-types.mjs"
+    "generate:types": "node scripts/generate-types.mjs",
+    "test:integration": "vitest run tests/integration",
+    "test:e2e": "playwright test",
+    "stack:up": "bash scripts/local-stack.sh up",
+    "stack:down": "bash scripts/local-stack.sh down"
   },
   "devDependencies": {
     "@playwright/test": "^1.62.1",
