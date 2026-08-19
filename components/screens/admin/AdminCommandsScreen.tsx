@@ -35,6 +35,7 @@ export function AdminCommandsScreen({ onNavigate }: { onNavigate: (path: string)
   const list = commands.data ?? [];
 
   return (
+    <>
     <ScreenStates
       screen="adminCommands"
       loading={commands.loading}
@@ -111,34 +112,42 @@ export function AdminCommandsScreen({ onNavigate }: { onNavigate: (path: string)
         </div>
       </Card>
 
-      <CommandModal
-        open={addOpen || editing !== null}
-        command={editing}
-        onClose={() => { setAddOpen(false); setEditing(null); }}
-        onSaved={(name) => {
-          setAddOpen(false);
-          setEditing(null);
-          showToast(`${name} is live for all connected students.`);
-          commands.reload();
-        }}
-      />
-
-      <ConfirmDialog
-        open={confirmDelete !== null}
-        onClose={() => setConfirmDelete(null)}
-        onConfirm={() => act(async () => {
-          const command = confirmDelete!;
-          setConfirmDelete(null);
-          await adminApi.deleteSlashCommand(command.id);
-          showToast(`${command.command} deleted.`);
-          commands.reload();
-        })}
-        title="Delete this command?"
-        description={`${confirmDelete?.command} stops working immediately for every connected student. Its usage history is kept.`}
-        confirmLabel="Delete command"
-        tone="danger"
-      />
     </ScreenStates>
+
+    {/*
+      * Outside ScreenStates on purpose. ScreenStates renders the empty/error/
+      * loading state *instead of* its children, so a modal placed inside it does
+      * not exist in those states — and an empty state whose call to action opens
+      * a modal would then do nothing at all when clicked.
+      */}
+    <CommandModal
+      open={addOpen || editing !== null}
+      command={editing}
+      onClose={() => { setAddOpen(false); setEditing(null); }}
+      onSaved={(name) => {
+        setAddOpen(false);
+        setEditing(null);
+        showToast(`${name} is live for all connected students.`);
+        commands.reload();
+      }}
+    />
+
+    <ConfirmDialog
+      open={confirmDelete !== null}
+      onClose={() => setConfirmDelete(null)}
+      onConfirm={() => act(async () => {
+        const command = confirmDelete!;
+        setConfirmDelete(null);
+        await adminApi.deleteSlashCommand(command.id);
+        showToast(`${command.command} deleted.`);
+        commands.reload();
+      })}
+      title="Delete this command?"
+      description={`${confirmDelete?.command} stops working immediately for every connected student. Its usage history is kept.`}
+      confirmLabel="Delete command"
+      tone="danger"
+    />
+    </>
   );
 }
 

@@ -43,6 +43,7 @@ export function AdminUsersScreen({ onNavigate }: { onNavigate: (path: string) =>
   const list = users.data ?? [];
 
   return (
+    <>
     <ScreenStates
       screen="adminUsers"
       loading={users.loading}
@@ -119,53 +120,61 @@ export function AdminUsersScreen({ onNavigate }: { onNavigate: (path: string) =>
         </div>
       </Card>
 
-      <Modal
-        open={selected !== null}
-        onClose={() => setSelected(null)}
-        title={selected?.full_name ?? 'User'}
-        description={selected?.college_email}
-      >
-        {selected && (
-          <div className="stack" style={{ gap: 'var(--space-3)' }}>
-            <DetailRow label="Joined" value={selected.created_at.slice(0, 10)} />
-            <DetailRow label="College" value={selected.college ?? 'Not set'} />
-            <DetailRow label="Completed setup" value={selected.onboarded_at ? 'Yes' : 'No'} />
-            <DetailRow label="Interactions" value={selected.interaction_count.toLocaleString()} />
-            <DetailRow label="Telegram" value={selected.telegram_connected ? 'Connected' : 'Not connected'} />
-            <DetailRow label="Open reports" value={String(selected.open_reports)} />
-            <p className="caption" style={{ marginTop: 'var(--space-3)' }}>
-              <ShieldOff size={12} aria-hidden="true" /> Their plans, routines and wellness history are
-              not visible here — those records are owner-only at the database level.
-            </p>
-          </div>
-        )}
-      </Modal>
-
-      <ConfirmDialog
-        open={confirmBlock !== null}
-        onClose={() => setConfirmBlock(null)}
-        onConfirm={() => act(async () => {
-          const user = confirmBlock!;
-          setConfirmBlock(null);
-          await adminApi.setUserBlocked(user.id, !user.is_blocked);
-          showToast(
-            user.is_blocked
-              ? `${user.full_name} can sign in again.`
-              : `${user.full_name} can no longer sign in. Their data is retained for 30 days.`,
-          );
-          // The KPI card counts blocked users, so it is stale now too.
-          await invalidate(qk.adminUsers(query), qk.adminKpis());
-        })}
-        title={confirmBlock?.is_blocked ? 'Unblock this user?' : 'Block this user?'}
-        description={
-          confirmBlock?.is_blocked
-            ? `${confirmBlock?.full_name} will be able to sign in and use the Telegram companion again.`
-            : `${confirmBlock?.full_name} will no longer be able to sign in or use the Telegram bot. Their data is retained for 30 days.`
-        }
-        confirmLabel={confirmBlock?.is_blocked ? 'Unblock' : 'Block user'}
-        tone={confirmBlock?.is_blocked ? 'primary' : 'danger'}
-      />
     </ScreenStates>
+
+    {/*
+      * Outside ScreenStates on purpose. ScreenStates renders the empty/error/
+      * loading state *instead of* its children, so a modal placed inside it does
+      * not exist in those states — and an empty state whose call to action opens
+      * a modal would then do nothing at all when clicked.
+      */}
+    <Modal
+      open={selected !== null}
+      onClose={() => setSelected(null)}
+      title={selected?.full_name ?? 'User'}
+      description={selected?.college_email}
+    >
+      {selected && (
+        <div className="stack" style={{ gap: 'var(--space-3)' }}>
+          <DetailRow label="Joined" value={selected.created_at.slice(0, 10)} />
+          <DetailRow label="College" value={selected.college ?? 'Not set'} />
+          <DetailRow label="Completed setup" value={selected.onboarded_at ? 'Yes' : 'No'} />
+          <DetailRow label="Interactions" value={selected.interaction_count.toLocaleString()} />
+          <DetailRow label="Telegram" value={selected.telegram_connected ? 'Connected' : 'Not connected'} />
+          <DetailRow label="Open reports" value={String(selected.open_reports)} />
+          <p className="caption" style={{ marginTop: 'var(--space-3)' }}>
+            <ShieldOff size={12} aria-hidden="true" /> Their plans, routines and wellness history are
+            not visible here — those records are owner-only at the database level.
+          </p>
+        </div>
+      )}
+    </Modal>
+
+    <ConfirmDialog
+      open={confirmBlock !== null}
+      onClose={() => setConfirmBlock(null)}
+      onConfirm={() => act(async () => {
+        const user = confirmBlock!;
+        setConfirmBlock(null);
+        await adminApi.setUserBlocked(user.id, !user.is_blocked);
+        showToast(
+          user.is_blocked
+            ? `${user.full_name} can sign in again.`
+            : `${user.full_name} can no longer sign in. Their data is retained for 30 days.`,
+        );
+        // The KPI card counts blocked users, so it is stale now too.
+        await invalidate(qk.adminUsers(query), qk.adminKpis());
+      })}
+      title={confirmBlock?.is_blocked ? 'Unblock this user?' : 'Block this user?'}
+      description={
+        confirmBlock?.is_blocked
+          ? `${confirmBlock?.full_name} will be able to sign in and use the Telegram companion again.`
+          : `${confirmBlock?.full_name} will no longer be able to sign in or use the Telegram bot. Their data is retained for 30 days.`
+      }
+      confirmLabel={confirmBlock?.is_blocked ? 'Unblock' : 'Block user'}
+      tone={confirmBlock?.is_blocked ? 'primary' : 'danger'}
+    />
+    </>
   );
 }
 

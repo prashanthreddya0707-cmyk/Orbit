@@ -65,6 +65,7 @@ export function AdminLegalScreen({ onNavigate }: { onNavigate: (path: string) =>
   const currentVersion = doc.data?.version ?? 0;
 
   return (
+    <>
     <ScreenStates
       screen="adminLegal"
       loading={doc.loading}
@@ -134,15 +135,23 @@ export function AdminLegalScreen({ onNavigate }: { onNavigate: (path: string) =>
         </Card>
       </div>
 
-      <ConfirmDialog
-        open={confirmPublish}
-        onClose={() => setConfirmPublish(false)}
-        onConfirm={publish}
-        loading={publishing}
-        title="Publish this document?"
-        description={`This replaces the live document for all ${(kpis.data?.registered_users ?? 0).toLocaleString()} users immediately and archives version ${currentVersion}.`}
-        confirmLabel="Publish now"
-      />
     </ScreenStates>
+
+    {/*
+      * Outside ScreenStates on purpose. ScreenStates renders the empty/error/
+      * loading state *instead of* its children, so a modal placed inside it does
+      * not exist in those states — and an empty state whose call to action opens
+      * a modal would then do nothing at all when clicked.
+      */}
+    <ConfirmDialog
+      open={confirmPublish}
+      onClose={() => setConfirmPublish(false)}
+      onConfirm={publish}
+      loading={publishing}
+      title="Publish this document?"
+      description={`This replaces the live document for all ${(kpis.data?.registered_users ?? 0).toLocaleString()} users immediately and archives version ${currentVersion}.`}
+      confirmLabel="Publish now"
+    />
+    </>
   );
 }

@@ -176,12 +176,14 @@ stop_services() {
     fi
   done
   # A previous run that died without writing a pid file would otherwise leave a
-  # process holding the port, and the next `up` would silently talk to the old
-  # one against the old database.
-  pkill -f "${STACK_BIN}/gotrue" 2>/dev/null || true
-  pkill -f "${STACK_BIN}/postgrest" 2>/dev/null || true
-  pkill -f "scripts/local-gateway.mjs" 2>/dev/null || true
-  sleep 0.5
+  # process behind. GoTrue is launched as `./gotrue serve` from its own
+  # directory, so it has to be matched by process name rather than by path —
+  # matching on the path left four copies running and holding stale connections
+  # through a Postgres restart, which surfaced as intermittent 500s.
+  pkill -x gotrue 2>/dev/null || true
+  pkill -x postgrest 2>/dev/null || true
+  pkill -f "local-gateway.mjs" 2>/dev/null || true
+  sleep 1
 }
 
 case "${1:-up}" in

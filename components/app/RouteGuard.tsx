@@ -12,11 +12,19 @@ import { useSession } from '@/lib/state/session';
  * The rules mirror what Phase 1's RLS will actually enforce, so the UI never
  * implies access it cannot back up:
  *
+ *   still restoring             -> hold, do not redirect
  *   unauthenticated             -> login
  *   authenticated, unonboarded  -> guided setup (profiles.onboarded_at is null)
  *   student on an admin route   -> permission denied (RLS gives them nothing)
  *   admin at aal1 on admin data -> TOTP challenge, because is_admin_session()
  *                                  requires aal2 and would return no rows
+ *
+ * The restoring case is not cosmetic. Phase 3 moved the session into a real
+ * Supabase auth cookie, and reading it back is asynchronous — so for one render
+ * after any hard navigation there is genuinely no session yet. Treating that
+ * moment as "signed out" bounced every reload to the login screen and lost the
+ * page the user was on, which is exactly what §6.2's persistence requirement is
+ * about. The guard holds instead.
  *
  * Redirects are performed by the caller via `onRedirect` rather than by
  * importing next/navigation, which keeps this component testable without a
@@ -31,18 +39,27 @@ export interface RouteGuardProps {
 }
 
 export function RouteGuard({ requires, onRedirect, children }: RouteGuardProps) {
-  const { session, onboarded } = useSession();
+  const { session, onboarded, restoring } = useSession();
 
   const redirectTo = React.useMemo(() => {
     if (requires === 'public') return null;
+    if (restoring) return null;
     if (!session) return '/login';
     if (requires === 'onboarded-student' && session.role === 'student' && !onboarded) return '/setup';
     return null;
-  }, [requires, session, onboarded]);
+  }, [requires, session, onboarded, restoring]);
 
   React.useEffect(() => {
     if (redirectTo) onRedirect(redirectTo);
   }, [redirectTo, onRedirect]);
+
+  if (restoring && requires !== 'public') {
+    return (
+      <div className="state" role="status" aria-busy="true">
+        <span className="sr-only">Restoring your session…</span>
+      </div>
+    );
+  }
 
   if (redirectTo) {
     return (

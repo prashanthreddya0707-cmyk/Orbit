@@ -67,6 +67,7 @@ export function RoutinesScreen({ onNavigate }: { onNavigate: (path: string) => v
   });
 
   return (
+    <>
     <ScreenStates
       screen="routines"
       loading={routines.loading || instances.loading}
@@ -83,7 +84,8 @@ export function RoutinesScreen({ onNavigate }: { onNavigate: (path: string) => v
             title="Your routines"
             subtitle="Templates that generate a fresh instance each scheduled day."
             action={
-              <div className="row" style={{ gap: 'var(--space-2)' }}>
+              // row--wrap: both actions together overflow a 390px viewport.
+              <div className="row row--wrap" style={{ gap: 'var(--space-2)' }}>
                 <Button variant="secondary" iconLeft={<Sparkles size={16} />} onClick={() => setBuilderOpen(true)}>
                   Build my routine
                 </Button>
@@ -184,25 +186,33 @@ export function RoutinesScreen({ onNavigate }: { onNavigate: (path: string) => v
         </Card>
       </div>
 
-      <RoutineModal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        onSaved={async (name) => {
-          setCreateOpen(false);
-          await invalidate(qk.routines());
-          showToast(`${name} created.`);
-        }}
-      />
-      <BuildMyRoutineModal
-        open={builderOpen}
-        onClose={() => setBuilderOpen(false)}
-        onSaved={async (name) => {
-          setBuilderOpen(false);
-          await invalidate(qk.routines());
-          showToast(`${name} created.`);
-        }}
-      />
     </ScreenStates>
+
+    {/*
+      * Outside ScreenStates on purpose. ScreenStates renders the empty/error/
+      * loading state *instead of* its children, so a modal placed inside it does
+      * not exist in those states — and an empty state whose call to action opens
+      * a modal would then do nothing at all when clicked.
+      */}
+    <RoutineModal
+      open={createOpen}
+      onClose={() => setCreateOpen(false)}
+      onSaved={async (name) => {
+        setCreateOpen(false);
+        await invalidate(qk.routines());
+        showToast(`${name} created.`);
+      }}
+    />
+    <BuildMyRoutineModal
+      open={builderOpen}
+      onClose={() => setBuilderOpen(false)}
+      onSaved={async (name) => {
+        setBuilderOpen(false);
+        await invalidate(qk.routines());
+        showToast(`${name} created.`);
+      }}
+    />
+    </>
   );
 }
 

@@ -180,7 +180,10 @@ function AccountCard({
         >
           {avatar ? '🙂' : (fullName || 'O').charAt(0)}
         </div>
-        <div>
+        {/* minWidth: 0 lets this flex child shrink below its content width. A
+            flex item defaults to min-width:auto, so the file input's intrinsic
+            width was pushing the whole page sideways on a 390px viewport. */}
+        <div style={{ minWidth: 0, flex: 1 }}>
           <label className="field__label" htmlFor="avatar-input">Profile photo</label>
           <p className="field__hint" id="avatar-hint" style={{ marginBottom: 'var(--space-2)' }}>
             PNG, JPEG, WebP or GIF, up to 5MB.
@@ -192,7 +195,7 @@ function AccountCard({
             aria-describedby={uploadError ? 'avatar-error' : 'avatar-hint'}
             aria-invalid={uploadError ? true : undefined}
             onChange={onFile}
-            style={{ fontSize: 'var(--text-sm)' }}
+            style={{ fontSize: 'var(--text-sm)', maxWidth: '100%' }}
           />
           {uploadError && (
             <p className="field__error" id="avatar-error" role="alert" style={{ marginTop: 'var(--space-2)' }}>

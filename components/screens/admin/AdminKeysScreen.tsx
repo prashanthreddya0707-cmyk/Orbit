@@ -43,6 +43,7 @@ export function AdminKeysScreen({ onNavigate }: { onNavigate: (path: string) => 
   const list = keys.data ?? [];
 
   return (
+    <>
     <ScreenStates
       screen="adminKeys"
       loading={keys.loading}
@@ -104,36 +105,44 @@ export function AdminKeysScreen({ onNavigate }: { onNavigate: (path: string) => 
         </p>
       </Card>
 
-      <AddKeyModal
-        open={addOpen}
-        onClose={() => setAddOpen(false)}
-        onSaved={(lastFour) => {
-          setAddOpen(false);
-          showToast(`Key saved. Only ••••${lastFour} will be shown from now on.`);
-          keys.reload();
-        }}
-      />
-
-      <ConfirmDialog
-        open={confirmRemove !== null}
-        onClose={() => setConfirmRemove(null)}
-        onConfirm={() => act(async () => {
-          const key = confirmRemove!;
-          setConfirmRemove(null);
-          await adminApi.removeApiKey(key.id);
-          showToast(`${key.name} removed.`);
-          keys.reload();
-        })}
-        title="Remove this key?"
-        description={
-          confirmRemove?.status === 'connected'
-            ? 'This is the connected key. Review generation pauses until another key is promoted.'
-            : 'The key is deleted permanently. Adding it back means pasting it in again.'
-        }
-        confirmLabel="Remove key"
-        tone="danger"
-      />
     </ScreenStates>
+
+    {/*
+      * Outside ScreenStates on purpose. ScreenStates renders the empty/error/
+      * loading state *instead of* its children, so a modal placed inside it does
+      * not exist in those states — and an empty state whose call to action opens
+      * a modal would then do nothing at all when clicked.
+      */}
+    <AddKeyModal
+      open={addOpen}
+      onClose={() => setAddOpen(false)}
+      onSaved={(lastFour) => {
+        setAddOpen(false);
+        showToast(`Key saved. Only ••••${lastFour} will be shown from now on.`);
+        keys.reload();
+      }}
+    />
+
+    <ConfirmDialog
+      open={confirmRemove !== null}
+      onClose={() => setConfirmRemove(null)}
+      onConfirm={() => act(async () => {
+        const key = confirmRemove!;
+        setConfirmRemove(null);
+        await adminApi.removeApiKey(key.id);
+        showToast(`${key.name} removed.`);
+        keys.reload();
+      })}
+      title="Remove this key?"
+      description={
+        confirmRemove?.status === 'connected'
+          ? 'This is the connected key. Review generation pauses until another key is promoted.'
+          : 'The key is deleted permanently. Adding it back means pasting it in again.'
+      }
+      confirmLabel="Remove key"
+      tone="danger"
+    />
+    </>
   );
 }
 

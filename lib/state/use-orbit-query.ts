@@ -30,6 +30,8 @@ export interface OrbitQueryOptions {
   enabled?: boolean;
   /** Milliseconds the result stays fresh. Defaults to the client-wide 30s. */
   staleTime?: number;
+  /** Retries before the error surfaces. Defaults to 1. */
+  retry?: number;
 }
 
 export function useOrbitQuery<T>(
@@ -43,6 +45,11 @@ export function useOrbitQuery<T>(
     queryKey: key,
     queryFn: loader,
     enabled: options.enabled ?? true,
+    // Retry and network-mode defaults live on the QueryClient (see
+    // lib/state/query-provider.tsx) rather than being forced here, so a test
+    // harness can turn retries off without every screen waiting out a backoff.
+    // `retry` is still accepted per call for the rare query that wants more.
+    ...(options.retry === undefined ? {} : { retry: options.retry }),
     ...(options.staleTime === undefined ? {} : { staleTime: options.staleTime }),
   });
 

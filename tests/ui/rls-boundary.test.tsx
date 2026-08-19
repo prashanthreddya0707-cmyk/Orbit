@@ -158,3 +158,25 @@ describe('a signed-out visitor', () => {
     });
   });
 });
+
+/**
+ * A regression guard for a bug the Playwright journeys found: the modals were
+ * children of `ScreenStates`, which renders the empty state *instead of* its
+ * children — so a brand-new user could click "Add a task" on the empty planner
+ * and nothing would happen. The primary call to action on the one screen every
+ * new account starts on did nothing at all.
+ */
+describe('an empty screen’s call to action opens its dialog', () => {
+  beforeEach(async () => { await asOtherStudent(); });
+
+  it('the empty planner can still add the first task', async () => {
+    const { user } = renderScreen(<PlannerScreen onNavigate={noop} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Nothing planned for today')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Add a task' }));
+    expect(await screen.findByRole('dialog', { name: 'Add a task' })).toBeInTheDocument();
+  });
+});

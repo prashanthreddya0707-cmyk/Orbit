@@ -11,6 +11,13 @@
  * synthesise any response body, and it forwards the Authorization header
  * untouched so JWT verification and RLS happen exactly where they normally do.
  *
+ * It does add CORS headers, because a hosted Supabase project's gateway adds
+ * them and the browser will not send a cross-origin request without them. The
+ * app runs on :3100 and the stack on :54321, so every call from the browser is
+ * cross-origin here in a way it would not be in production. This is the one
+ * place the local stack has to imitate the hosted edge rather than simply
+ * forward to it.
+ *
  * Not a deployment artefact. Never runs against the hosted project.
  */
 import http from 'node:http';
@@ -25,7 +32,27 @@ function target(url) {
   return null;
 }
 
+/** Mirrors what the hosted project's gateway returns. */
+function corsHeaders(req) {
+  return {
+    'access-control-allow-origin': req.headers.origin ?? '*',
+    'access-control-allow-credentials': 'true',
+    'access-control-allow-methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS,HEAD',
+    'access-control-allow-headers':
+      req.headers['access-control-request-headers'] ??
+      'authorization,apikey,content-type,x-client-info,prefer,range,accept-profile,content-profile',
+    'access-control-expose-headers': 'content-range,x-supabase-api-version',
+    'access-control-max-age': '86400',
+  };
+}
+
 const server = http.createServer((req, res) => {
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, corsHeaders(req));
+    res.end();
+    return;
+  }
+
   const route = target(req.url ?? '/');
   if (!route) {
     res.writeHead(404, { 'content-type': 'application/json' });
@@ -45,7 +72,10 @@ const server = http.createServer((req, res) => {
     { hostname: upstream.hostname, port: upstream.port, path: upstream.pathname + upstream.search,
       method: req.method, headers },
     (upstreamRes) => {
-      res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
+      res.writeHead(upstreamRes.statusCode ?? 502, {
+        ...upstreamRes.headers,
+        ...corsHeaders(req),
+      });
       upstreamRes.pipe(res);
     },
   );

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { NavItem } from './NavItem';
 import { Badge } from '@/components/core/Badge';
+import { IconButton } from '@/components/core/IconButton';
 import { Button } from '@/components/core/Button';
 import { ConfirmDialog } from '@/components/core/Modal';
 import { ScreenStateSwitcher } from '@/lib/state/screen-state';
@@ -116,7 +117,23 @@ export function AppShell({
             <h1 style={{ fontSize: 'var(--text-h2)', lineHeight: 'var(--lh-h2)' }}>{title}</h1>
             {subtitle && <p className="caption" style={{ margin: '2px 0 0' }}>{subtitle}</p>}
           </div>
-          <div className="row">{actions}</div>
+          <div className="row">
+            {actions}
+            {/*
+              * Log out lives in the sidebar, which is display:none below 900px —
+              * so on a phone there was no way to sign out at all. Found by the
+              * Playwright mobile journey; jsdom has no layout engine and could
+              * not have seen it. Hidden on desktop, where the sidebar button is
+              * the one that belongs.
+              */}
+            <IconButton
+              label="Log out"
+              className="shell__topbar-logout"
+              onClick={() => setConfirmLogout(true)}
+            >
+              <LogOut size={20} />
+            </IconButton>
+          </div>
         </header>
 
         <main className="shell__content" id="main-content">{children}</main>

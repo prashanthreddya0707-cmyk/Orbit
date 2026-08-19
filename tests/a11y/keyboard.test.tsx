@@ -244,7 +244,14 @@ describe('product dialogs, keyboard only', () => {
       </AppShell>,
     );
 
-    await openWithKeyboard(user, 'Log out');
+    // Two Log out controls exist in the markup — the sidebar's and the top
+    // bar's — because each belongs to one breakpoint and CSS hides the other.
+    // jsdom applies no CSS, so the test has to say which one it means. Both are
+    // asserted to reach the same dialog by keyboard.
+    const triggers = screen.getAllByRole('button', { name: 'Log out' });
+    expect(triggers).toHaveLength(2);
+    triggers[0]!.focus();
+    await user.keyboard('{Enter}');
     const dialog = await screen.findByRole('dialog', { name: 'Log out of Orbit?' });
     expect(dialog.contains(document.activeElement)).toBe(true);
 

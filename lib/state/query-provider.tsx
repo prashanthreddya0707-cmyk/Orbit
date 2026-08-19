@@ -21,6 +21,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
  *  - `refetchOnWindowFocus: false` — the app is used in long sessions with the
  *    tab left open, and a burst of refetches every time the user alt-tabs back
  *    is noise, not freshness. Session tracking already reacts to focus.
+ *  - `networkMode: 'always'` — the default pauses a failed query rather than
+ *    failing it when the browser looks offline, which leaves the screen on its
+ *    skeleton with nothing to click. Failing is the useful answer.
  */
 export function makeQueryClient(): QueryClient {
   return new QueryClient({
@@ -29,8 +32,9 @@ export function makeQueryClient(): QueryClient {
         staleTime: 30_000,
         retry: 1,
         refetchOnWindowFocus: false,
+        networkMode: 'always',
       },
-      mutations: { retry: 0 },
+      mutations: { retry: 0, networkMode: 'always' },
     },
   });
 }

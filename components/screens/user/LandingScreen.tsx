@@ -67,7 +67,9 @@ export function LandingScreen({
             your routines honest, shows you what your sleep is costing your afternoons, and tells you
             the one thing worth changing next.
           </p>
-          <div className="row" style={{ gap: 'var(--space-3)', marginTop: 'var(--space-8)' }}>
+          {/* row--wrap: the two buttons are wider than a 390px viewport side by
+              side, and pushing the page sideways is worse than stacking them. */}
+          <div className="row row--wrap" style={{ gap: 'var(--space-3)', marginTop: 'var(--space-8)' }}>
             <Button variant="primary" size="lg" onClick={onSignUp} iconRight={<ArrowRight size={18} />}>
               Create your account
             </Button>

@@ -58,6 +58,7 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
   });
 
   return (
+    <>
     <ScreenStates
       screen="planner"
       loading={tasks.loading}
@@ -132,18 +133,27 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
         </div>
       </div>
 
-      <AddTaskModal
-        open={addOpen}
-        onClose={() => setAddOpen(false)}
-        onCreated={(title) => act(async () => {
-          setAddOpen(false);
-          await invalidate(qk.tasks());
-          showToast(`${title} added to today's plan.`);
-        })}
-      />
-
-      <FocusTimerModal task={focusTask} onClose={() => setFocusTask(null)} />
     </ScreenStates>
+
+    {/*
+      * Outside ScreenStates on purpose. ScreenStates renders the empty/error/
+      * loading state *instead of* its children, so a modal placed inside it does
+      * not exist in those states — and the empty state's whole job is to offer
+      * "Add a task". Leaving it inside meant a brand-new user with nothing
+      * planned could click the primary call to action and have nothing happen.
+      */}
+    <AddTaskModal
+      open={addOpen}
+      onClose={() => setAddOpen(false)}
+      onCreated={(title) => act(async () => {
+        setAddOpen(false);
+        await invalidate(qk.tasks());
+        showToast(`${title} added to today's plan.`);
+      })}
+    />
+
+    <FocusTimerModal task={focusTask} onClose={() => setFocusTask(null)} />
+    </>
   );
 }
 
