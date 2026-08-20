@@ -242,6 +242,7 @@ docs/
   PHASE2_HANDOFF.md  the frontend report and the Phase 3 integration map
   PHASE3_HANDOFF.md  the integration report, its defects and open issues
   PHASE4_REPORT.md   the final QA report, the security checklist and the verdict — start here
+  Orbit-Phase4-Final-QA-Report.pdf   the same report, typeset for reading or sharing
 ```
 
 ---
