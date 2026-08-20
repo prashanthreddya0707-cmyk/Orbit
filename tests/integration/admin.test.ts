@@ -159,14 +159,18 @@ describe('API keys', () => {
     expect(data ?? []).toHaveLength(0);
   });
 
-  it('reports revocation as unavailable rather than silently failing', async () => {
+  it('revokes a key through the RPC, leaving the row as an audit trail', async () => {
     // Phase 1 revoked every client grant on admin_api_keys and shipped no
-    // revoke function, so the §2 map's UPDATE path does not exist. This asserts
-    // the gap is surfaced honestly; see the handoff's open issues.
+    // revoke function, so the §2 map's UPDATE path did not exist and the UI's
+    // Remove action had nothing behind it. Phase 4 added revoke_api_key(uuid),
+    // gated on is_admin_session(). The table grant is still revoked — the test
+    // below this one proves it.
     const [key] = await adminApi.listApiKeys();
-    await expect(adminApi.removeApiKey(key!.id)).rejects.toThrow(/backend function/i);
+    await adminApi.removeApiKey(key!.id);
 
-    expect(await adminApi.listApiKeys()).toHaveLength(2);
+    const after = await adminApi.listApiKeys();
+    expect(after).toHaveLength(2);
+    expect(after.find((k) => k.id === key!.id)!.status).toBe('revoked');
   });
 
   it('confirms the table genuinely has no client write path, at any assurance level', async () => {

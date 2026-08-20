@@ -114,34 +114,39 @@ describe('telegram-webhook', () => {
     expect(status).toBe('done');
   });
 
-  it('BUG: /wellness cannot log, because log_wellness() reads auth.uid() and the webhook is service_role', async () => {
-    // A real Phase 1 defect, found by invoking the function for the first time
-    // (§6.5 exists for exactly this). `log_wellness(p_metric, p_amount, p_date)`
-    // resolves the user from auth.uid() and raises 42501 'not authenticated'
-    // when it is null. telegram-webhook calls it through the service-role
-    // client, where auth.uid() IS null — so the RPC always fails and the bot
-    // replies "I could not log that just now."
+  it('/wellness logs through the webhook, which now names the user explicitly', async () => {
+    // This was a real Phase 1 defect, found in Phase 3 by invoking the function
+    // for the first time (§6.5 exists for exactly this):
+    // `log_wellness(p_metric, p_amount, p_date)` resolved the user from
+    // auth.uid() and raised 42501 'not authenticated' when it was null.
+    // telegram-webhook calls it through the service-role client, where
+    // auth.uid() IS null — so the RPC always failed and the bot replied
+    // "I could not log that just now."
     //
-    // Every other command works because they use explicit user_id filters; only
-    // this one delegates identity to the database. The fix is a p_user_id
-    // parameter on log_wellness (or the webhook doing the upsert itself), and
-    // both are backend changes beyond the one Phase 3 sanctions — so this
-    // asserts the current behaviour and the handoff carries the fix.
+    // Phase 4 added a `p_user_id` parameter that only a genuine service-role
+    // caller may supply, and the webhook now passes it. This asserts the fixed
+    // behaviour: the glasses actually go up.
     const before = await waterGlasses();
     const { status } = await invoke(
       { message: { chat: { id: 1 }, from: { id: '58120931' }, text: '/wellness water 2' } },
       { 'X-Telegram-Bot-Api-Secret-Token': WEBHOOK_SECRET },
     );
 
-    // The webhook itself does not crash — it handles the RPC failure.
     expect(status).toBe(200);
-    expect(await waterGlasses()).toBe(before);
+    expect(await waterGlasses()).toBe(before + 2);
   });
 
-  it('confirms the cause directly: log_wellness refuses a caller with no auth.uid()', async () => {
+  it('log_wellness still refuses a caller who is neither authenticated nor service_role', async () => {
+    // The fix must not have opened a hole: a direct in-database call has no JWT
+    // at all, so it can neither resolve a user nor supply one.
     await expect(withDb((db) => db.query(
       `select public.log_wellness('water'::public.wellness_metric, 2, current_date);`,
     ))).rejects.toThrow(/not authenticated/i);
+
+    await expect(withDb((db) => db.query(
+      `select public.log_wellness('water'::public.wellness_metric, 2, current_date, $1::uuid);`,
+      [world.studentId],
+    ))).rejects.toThrow(/service-role/i);
   });
 
   it('refuses commands from a blocked account', async () => {

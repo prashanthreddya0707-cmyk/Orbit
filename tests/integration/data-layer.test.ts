@@ -223,7 +223,7 @@ describe('routines', () => {
       .rejects.toThrow(/not authorised/i);
   });
 
-  it('creates a routine, which starts with no occurrences until the nightly job runs', async () => {
+  it('creates a routine and brings today’s occurrence forward immediately', async () => {
     const created = await routinesApi.createRoutine({
       name: 'Evening reading', cadence: 'daily', weekly_day: null,
       scheduled_time: '22:00:00', duration_minutes: 20,
@@ -231,11 +231,16 @@ describe('routines', () => {
     });
     expect(created.current_streak).toBe(0);
 
-    // A known gap, documented rather than papered over: generate_routine_instances()
-    // is granted to service_role only — it loops over every user's routines — so
-    // the client cannot bring today's occurrence forward. Phase 2's fixture
-    // created it immediately and hid this.
-    expect(await routinesApi.getRoutineHistory(created.id)).toHaveLength(0);
+    // Phase 3 left this as a known gap: occurrences came only from the nightly
+    // generate_routine_instances(), which is granted to service_role only
+    // because it loops over every user's routines, so a routine created today
+    // was invisible in today's planner. Phase 4 added the per-user
+    // generate_my_routine_instances(date), gated on auth.uid(), and
+    // createRoutine() now calls it. A daily routine is due today, so exactly one
+    // occurrence appears.
+    const history = await routinesApi.getRoutineHistory(created.id);
+    expect(history).toHaveLength(1);
+    expect(history[0]!.occurrence_date).toBe(world.today);
   });
 
   it('the nightly generator, run as the job does, then creates the occurrence', async () => {
@@ -252,7 +257,10 @@ describe('routines', () => {
     expect(instances.some((i) => i.occurrence_date === world.today)).toBe(true);
   });
 
-  it('refuses that generator to an ordinary signed-in user', async () => {
+  it('still refuses the platform-wide generator to an ordinary signed-in user', async () => {
+    // Phase 4 must not have widened this grant while fixing the same-day gap.
+    // The per-user generator is a separate function; this one still loops over
+    // every account and stays service_role-only.
     const { error } = await student.rpc('generate_routine_instances', { p_date: world.today });
     expect(error?.code).toBe('42501');
   });

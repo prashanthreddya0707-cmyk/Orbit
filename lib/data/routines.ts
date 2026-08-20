@@ -44,20 +44,18 @@ export async function createRoutine(input: CreateRoutineInput): Promise<Routines
   const { data: auth } = await supabase().auth.getUser();
   if (!auth.user) throw new NotFoundError('Your session');
 
-  // KNOWN GAP, documented in the Phase 3 handoff rather than worked around:
-  // routine_instances are created by the nightly `generate_routine_instances()`
-  // job, so a routine created today does not appear in today's planner until
-  // tomorrow. Phase 2's fixture created the first instance immediately and hid
-  // this.
+  // Phase 3 left a gap here: routine_instances came only from the nightly
+  // `generate_routine_instances()` job, so a routine created today produced
+  // nothing in today's planner until the next night, and Phase 2's fixture had
+  // hidden that by creating the first instance immediately.
   //
-  // The obvious fix — calling that generator from here — does not work and must
-  // not be made to. It is granted to service_role only, deliberately: it is
-  // SECURITY DEFINER and loops over *every* user's routines, so letting a
-  // student invoke it would let one account trigger work across all of them.
-  // Widening that grant would be a security regression, and Phase 3 sanctions
-  // exactly one backend change. So this returns the routine and the planner
-  // catches up overnight, which is the backend's real behaviour.
-  return unwrap<RoutinesRow>(
+  // Calling that nightly job from here is still wrong and is still not done: it
+  // is granted to service_role only, deliberately, because it is SECURITY
+  // DEFINER and loops over *every* user's routines — letting one student invoke
+  // it would trigger work across all accounts. Phase 4 instead adds
+  // `generate_my_routine_instances(date)`, gated on `auth.uid()`, which touches
+  // only the caller's own routines. The platform-wide job's grant is unchanged.
+  const routine = unwrap<RoutinesRow>(
     await supabase()
       .from('routines')
       .insert({ ...input, user_id: auth.user.id, is_active: true })
@@ -65,6 +63,14 @@ export async function createRoutine(input: CreateRoutineInput): Promise<Routines
       .single(),
     'That routine',
   );
+
+  // Best-effort catch-up: if today is not an occurrence day for this cadence the
+  // generator creates nothing, which is correct. A failure here must not fail
+  // the creation — the routine exists either way and the nightly job is still
+  // the backstop.
+  await supabase().rpc('generate_my_routine_instances', { p_date: today() });
+
+  return routine;
 }
 
 export async function updateRoutine(

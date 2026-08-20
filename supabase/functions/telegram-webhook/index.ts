@@ -290,7 +290,18 @@ async function cmdWellness(admin: SupabaseClient, userId: string, argument: stri
 
   // Goes through the same log_wellness() upsert the app calls, so concurrent
   // logging from both surfaces merges instead of colliding.
-  const { error } = await admin.rpc('log_wellness', { p_metric: metric, p_amount: amount });
+  //
+  // `p_user_id` is required here and was the Phase 3 defect: this client is
+  // service_role, so `auth.uid()` inside the function is null and every
+  // /wellness command failed. The function accepts an explicit user id *only*
+  // from a genuine service-role caller — an ordinary signed-in caller passing
+  // p_user_id is refused with 42501 — so this does not become a way to write to
+  // someone else's row from a browser.
+  const { error } = await admin.rpc('log_wellness', {
+    p_metric: metric,
+    p_amount: amount,
+    p_user_id: userId,
+  });
   if (error) {
     console.error(`telegram /wellness rpc failed: ${error.message}`);
     return { status: 'ok', userId, reply: 'I could not log that just now. Please try again.' };
