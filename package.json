@@ -2,7 +2,7 @@
   "name": "orbit",
   "version": "0.1.0",
   "private": true,
-  "description": "Orbit \u2014 AI-assisted planning, routine and wellness accountability platform for college students. Next.js frontend on a Supabase backend.",
+  "description": "Orbit — AI-assisted planning, routine and wellness accountability platform for college students. Next.js frontend on a Supabase backend.",
   "engines": {
     "node": ">=20"
   },
@@ -54,7 +54,7 @@
     "@supabase/supabase-js": "^2.47.10",
     "@tanstack/react-query": "^5.101.4",
     "lucide-react": "^0.462.0",
-    "next": "^14.2.18",
+    "next": "^14.2.35",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zod": "^3.24.1"
