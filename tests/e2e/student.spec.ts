@@ -53,9 +53,19 @@ test('sign up → guided setup → dashboard → create a task → complete it �
     .toBe(true);
 
   await page.goto('/planner');
-  await expect(page.getByText('Nothing planned for today')).toBeVisible();
 
-  // Create a task.
+  // The routine created in step 2 of setup is already here, on its first day.
+  //
+  // Before Phase 4 this planner was empty and said "Nothing planned for today",
+  // because routine_instances came only from the nightly job — so a student who
+  // had just told Orbit about their morning workout was shown a screen saying
+  // they had nothing planned. `createRoutine` now calls the per-user generator,
+  // and this asserts the corrected behaviour.
+  await expect(page.getByRole('checkbox', { name: 'Complete Morning workout' }))
+    .toBeVisible();
+  await expect(page.getByText('0 of 1 complete')).toBeVisible();
+
+  // Create a task alongside it.
   await page.getByRole('button', { name: /add (a )?task/i }).first().click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Task').fill('Write the DBMS report');
@@ -65,16 +75,18 @@ test('sign up → guided setup → dashboard → create a task → complete it �
   // this anchors on the list row.
   await expect(page.getByRole('checkbox', { name: 'Complete Write the DBMS report' }))
     .toBeVisible();
-  await expect(page.getByText('0 of 1 complete')).toBeVisible();
+  await expect(page.getByText('0 of 2 complete')).toBeVisible();
 
-  // Complete it and watch the real progress bar move.
+  // Complete it and watch the real progress bar move. One of the two is done,
+  // so the bar lands on 50 rather than 100 — the routine occurrence is still
+  // open, which is the point of it being there.
   const bar = page.getByRole('progressbar', { name: /tasks complete/i });
   await expect(bar).toHaveAttribute('aria-valuenow', '0');
 
   await page.getByRole('checkbox', { name: 'Complete Write the DBMS report' }).click();
 
-  await expect(page.getByText('1 of 1 complete')).toBeVisible();
-  await expect(bar).toHaveAttribute('aria-valuenow', '100');
+  await expect(page.getByText('1 of 2 complete')).toBeVisible();
+  await expect(bar).toHaveAttribute('aria-valuenow', '50');
 
   // The row genuinely changed in the database, not just on screen. Scoped to the
   // account this test created: earlier runs leave rows with the same title

@@ -7,9 +7,9 @@ offers observations and reviews but **never generates the plan**. A Telegram bot
 mirrors the app for lightweight logging and reminders.
 
 This repository contains the Supabase backend (Phase 1), the frontend
-(Phase 2), and the integration between them (Phase 3). It is a working
-application: every screen reads and writes through `lib/data/`, and every one of
-those functions calls the real Supabase API.
+(Phase 2), the integration between them (Phase 3), and a final QA pass
+(Phase 4). It is a working application: every screen reads and writes through
+`lib/data/`, and every one of those functions calls the real Supabase API.
 
 `docs/PHASE3_HANDOFF.md` is the current report — what was integrated, what was
 verified and with what output, and what is still broken. Read it first.
@@ -240,7 +240,8 @@ tests/             Vitest suites, plus tests/e2e for Playwright
 docs/
   PHASE1_HANDOFF.md  the backend report
   PHASE2_HANDOFF.md  the frontend report and the Phase 3 integration map
-  PHASE3_HANDOFF.md  the integration report — start here
+  PHASE3_HANDOFF.md  the integration report, its defects and open issues
+  PHASE4_REPORT.md   the final QA report, the security checklist and the verdict — start here
 ```
 
 ---
@@ -249,7 +250,7 @@ docs/
 
 ```bash
 bash scripts/local-stack.sh up     # postgres + gotrue + postgrest + gateway
-npx vitest run                     # 778 tests
+npx vitest run                     # 836 tests
 
 source scripts/e2e-env.sh
 npx next build && npx next start -p 3100 &
