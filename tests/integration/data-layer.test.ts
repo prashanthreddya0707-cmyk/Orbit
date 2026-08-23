@@ -28,36 +28,10 @@ import * as adminApi from '@/lib/data/admin';
 
 import { anonClient, stackIsUp, withDb } from './stack';
 import { seedWorld, signedInClient, ADMIN_PASSWORD, STUDENT_PASSWORD, type SeededWorld } from './seed';
-import { totp } from './totp';
 
 let world: SeededWorld;
 let student: SupabaseClient;
 let other: SupabaseClient;
-
-/**
- * Signs the admin in and completes a real TOTP enrolment + challenge, so the
- * returned client carries a genuine aal2 JWT. Nothing is faked: the code is
- * computed from the secret GoTrue issued, and GoTrue verifies it.
- */
-async function adminAtAal2(): Promise<SupabaseClient> {
-  const client = await signedInClient(world.adminEmail, ADMIN_PASSWORD);
-
-  const { data: enrol, error: enrolError } = await client.auth.mfa.enroll({
-    factorType: 'totp', friendlyName: `test-${Date.now()}`,
-  });
-  if (enrolError || !enrol) throw new Error(`enrol failed: ${enrolError?.message}`);
-
-  const { error: verifyError } = await client.auth.mfa.challengeAndVerify({
-    factorId: enrol.id, code: totp(enrol.totp.secret),
-  });
-  if (verifyError) throw new Error(`verify failed: ${verifyError.message}`);
-
-  const { data: level } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (level?.currentLevel !== 'aal2') {
-    throw new Error(`expected aal2, got ${level?.currentLevel}`);
-  }
-  return client;
-}
 
 beforeAll(async () => {
   expect(
@@ -507,24 +481,21 @@ describe('legal', () => {
   });
 });
 
-describe('admin — every surface is refused below aal2', () => {
+describe('admin surfaces require the admin role — nothing more', () => {
   it('refuses the KPIs to a student', async () => {
     await expect(adminApi.getPlatformKpis()).rejects.toThrow();
   });
 
-  it('refuses the KPIs to an admin who has only completed the password step', async () => {
+  it('grants the KPIs to an admin on password alone — no second factor', async () => {
     setDataClient(await signedInClient(world.adminEmail, ADMIN_PASSWORD));
-    // The session is real and is genuinely aal1: no TOTP factor has been verified.
-    await expect(adminApi.getPlatformKpis()).rejects.toThrow(/verified admin session/i);
+    // is_admin_session() no longer checks aal: a plain signInWithPassword
+    // session is a fully privileged admin session.
+    await expect(adminApi.getPlatformKpis()).resolves.toBeTruthy();
   });
 
   it('refuses user search and blocking to a student', async () => {
     await expect(adminApi.searchUsers('')).rejects.toThrow();
     await expect(adminApi.setUserBlocked(world.otherId, true)).rejects.toThrow();
-  });
-
-  it('returns nothing from the redacted API-key view below aal2', async () => {
-    expect(await adminApi.listApiKeys()).toHaveLength(0);
   });
 
   it('never exposes the raw admin_api_keys table to any client role', async () => {

@@ -1,8 +1,8 @@
 import React from 'react';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
-import { renderScreen, ADMIN_SESSION, ADMIN_SESSION_AAL1, noop } from './harness';
-import { asAdmin, asAdminAal1, asOtherStudent, asStudent, asVisitor, currentWorld, setUpWorld } from './world';
+import { renderScreen, ADMIN_SESSION, noop } from './harness';
+import { asAdmin, asOtherStudent, asStudent, asVisitor, currentWorld, setUpWorld } from './world';
 import { withDb } from '../integration/stack';
 
 import { PlannerScreen } from '@/components/screens/user/PlannerScreen';
@@ -10,8 +10,6 @@ import { WellnessScreen } from '@/components/screens/user/WellnessScreen';
 import { ReviewScreen } from '@/components/screens/user/ReviewScreen';
 import { NotificationsScreen } from '@/components/screens/user/NotificationsScreen';
 import { AdminKeysScreen } from '@/components/screens/admin/AdminKeysScreen';
-import { AdminUsersScreen } from '@/components/screens/admin/AdminUsersScreen';
-import { AdminDashboardScreen } from '@/components/screens/admin/AdminDashboardScreen';
 import { LegalScreen } from '@/components/screens/user/LegalScreen';
 
 /**
@@ -102,7 +100,7 @@ describe('a denied write is surfaced, never reported as a success', () => {
 describe('the raw admin_api_keys table is never reachable, and the UI never expects it', () => {
   beforeEach(async () => { await asAdmin(); });
 
-  it('shows only the last four digits, at aal2, from the redacted view', async () => {
+  it('shows only the last four digits, from the redacted view', async () => {
     renderScreen(<AdminKeysScreen onNavigate={noop} />, { session: ADMIN_SESSION });
 
     await waitFor(() => {
@@ -113,25 +111,6 @@ describe('the raw admin_api_keys table is never reachable, and the UI never expe
     // Nothing resembling a stored key is anywhere in the document.
     expect(document.body.textContent).not.toMatch(/ciphertext-not-a-real-key/);
     expect(document.body.textContent).not.toMatch(/encrypted_key/);
-  });
-});
-
-describe('an admin below aal2 is told to finish signing in, not shown a blank page', () => {
-  beforeEach(async () => { await asAdminAal1(); });
-
-  it('surfaces the refusal on the users screen', async () => {
-    renderScreen(<AdminUsersScreen onNavigate={noop} />, { session: ADMIN_SESSION_AAL1 });
-    await waitFor(() => {
-      expect(screen.getAllByRole('alert').length).toBeGreaterThan(0);
-    });
-    expect(document.body.textContent?.length ?? 0).toBeGreaterThan(0);
-  });
-
-  it('surfaces the refusal on the dashboard', async () => {
-    renderScreen(<AdminDashboardScreen onNavigate={noop} />, { session: ADMIN_SESSION_AAL1 });
-    await waitFor(() => {
-      expect(screen.getAllByRole('alert').length).toBeGreaterThan(0);
-    });
   });
 });
 

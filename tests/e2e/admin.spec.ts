@@ -1,9 +1,9 @@
-import { createHmac } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { ADMIN_PASSWORD, STUDENT_PASSWORD, makeWorld, markOnboarded, signIn, withDb, type E2EWorld } from './fixtures';
 
 /**
- * §6.8 — the admin journeys, including the three-step login.
+ * §6.8 — the admin journeys. Login is email and password only — no second
+ * factor.
  */
 let world: E2EWorld;
 
@@ -12,56 +12,19 @@ test.beforeEach(async () => {
   await markOnboarded(world.disposableId);
 });
 
-/** RFC 6238 TOTP, so the admin login completes for real. */
-function totp(secret: string, atMs = Date.now()): string {
-  const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  const clean = secret.toUpperCase().replace(/=+$/, '');
-  let bits = 0, value = 0;
-  const bytes: number[] = [];
-  for (const char of clean) {
-    value = (value << 5) | BASE32.indexOf(char);
-    bits += 5;
-    if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 0xff); bits -= 8; }
-  }
-  const counter = Math.floor(atMs / 30000);
-  const buf = Buffer.alloc(8);
-  buf.writeUInt32BE(Math.floor(counter / 2 ** 32), 0);
-  buf.writeUInt32BE(counter >>> 0, 4);
-  const digest = createHmac('sha1', Buffer.from(bytes)).update(buf).digest();
-  const offset = digest[digest.length - 1]! & 0x0f;
-  const code =
-    ((digest[offset]! & 0x7f) << 24) | ((digest[offset + 1]! & 0xff) << 16) |
-    ((digest[offset + 2]! & 0xff) << 8) | (digest[offset + 3]! & 0xff);
-  return String(code % 1e6).padStart(6, '0');
-}
-
-/**
- * Signs in as the admin through all three real steps: password, TOTP enrolment,
- * and the challenge that actually reaches aal2.
- */
+/** Signs in as the admin: email, password, done. */
 async function adminSignIn(page: import('@playwright/test').Page): Promise<void> {
   await page.goto('/admin/login');
   await page.getByLabel('Admin email').fill(world.adminEmail);
   await page.getByLabel('Password').fill(ADMIN_PASSWORD);
-  await page.getByRole('button', { name: 'Continue' }).click();
-
-  await expect(page.getByText('Enter your 6-digit code')).toBeVisible();
-
-  await page.getByRole('button', { name: /haven't set up an authenticator/ }).click();
-  await expect(page.getByText('Set up two-factor')).toBeVisible();
-
-  const secret = (await page.getByText(/^[A-Z2-7]{16,}$/).textContent())!;
-  await page.getByRole('button', { name: /I've added it/ }).click();
-
-  await page.getByLabel('Authenticator code').fill(totp(secret));
-  await page.getByRole('button', { name: 'Verify and continue' }).click();
+  await page.getByRole('button', { name: 'Log in' }).click();
 
   await expect(page.getByText('Signed in to the console')).toBeVisible();
   await page.getByRole('button', { name: /console|dashboard/i }).last().click();
   await page.waitForURL(/\/admin\//);
 }
 
-test('admin: three-step login, then search, block and unblock the disposable account', async ({ page }) => {
+test('admin: password login, then search, block and unblock the disposable account', async ({ page }) => {
   await adminSignIn(page);
 
   await page.goto('/admin/users');
@@ -199,23 +162,13 @@ test('admin: publishing Terms updates the public page immediately', async ({ pag
   await visitor.close();
 });
 
-test('admin at aal1 is shown the TOTP requirement rather than admin data', async ({ page }) => {
-  await page.goto('/admin/login');
-  await page.getByLabel('Admin email').fill(world.adminEmail);
-  await page.getByLabel('Password').fill(ADMIN_PASSWORD);
-  await page.getByRole('button', { name: 'Continue' }).click();
+test('an admin reaches dashboard data immediately on a correct password', async ({ page }) => {
+  await adminSignIn(page);
 
-  await expect(page.getByText('Enter your 6-digit code')).toBeVisible();
-
-  // Reaching an admin URL with a password-only session must not show data. The
-  // guard says so plainly rather than bouncing silently or blanking.
-  await page.goto('/admin/dashboard');
-  await expect(page.getByRole('heading', { name: 'Two-factor verification required' }))
-    .toBeVisible();
-  await expect(page.getByRole('button', { name: 'Enter the code' })).toBeVisible();
-
-  // No platform figures leaked onto the page.
-  expect(await page.locator('body').innerText()).not.toMatch(/registered users/i);
+  // The console shows real platform figures right after the password step —
+  // no second factor stands between sign-in and admin data. "Total users" is
+  // the actual rendered KPI label; the underlying field is registered_users.
+  await expect(page.locator('body')).toContainText(/total users/i);
 });
 
 test('a student who reaches an admin URL is told plainly', async ({ page }) => {
@@ -228,4 +181,24 @@ test('a student who reaches an admin URL is told plainly', async ({ page }) => {
   // And no platform figures leaked onto the page.
   const text = await page.locator('body').innerText();
   expect(text).not.toMatch(/registered users/i);
+});
+
+test('the admin login password field can be shown and hidden with the eye button', async ({ page }) => {
+  await page.goto('/admin/login');
+
+  // Bare "Show"/"Hide" — see the matching student-login test for why "Show
+  // password" would break getByLabel('Password') everywhere else.
+  const password = page.getByLabel('Password');
+  await expect(password).toHaveCount(1);
+  const toggle = page.getByRole('button', { name: /^show$|^hide$/i });
+
+  await password.fill('a-secret-value');
+  await expect(password).toHaveAttribute('type', 'password');
+
+  await toggle.click();
+  await expect(password).toHaveAttribute('type', 'text');
+  await expect(password).toHaveValue('a-secret-value');
+
+  await toggle.click();
+  await expect(password).toHaveAttribute('type', 'password');
 });

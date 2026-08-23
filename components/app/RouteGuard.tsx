@@ -16,8 +16,6 @@ import { useSession } from '@/lib/state/session';
  *   unauthenticated             -> login
  *   authenticated, unonboarded  -> guided setup (profiles.onboarded_at is null)
  *   student on an admin route   -> permission denied (RLS gives them nothing)
- *   admin at aal1 on admin data -> TOTP challenge, because is_admin_session()
- *                                  requires aal2 and would return no rows
  *
  * The restoring case is not cosmetic. Phase 3 moved the session into a real
  * Supabase auth cookie, and reading it back is asynchronous — so for one render
@@ -75,10 +73,6 @@ export function RouteGuard({ requires, onRedirect, children }: RouteGuardProps) 
     if (session.role !== 'admin') {
       return <PermissionDenied onBack={() => onRedirect('/dashboard')} />;
     }
-    // Password-only admin session. The rows behind this screen require aal2.
-    if (session.aal !== 'aal2') {
-      return <TotpRequired onContinue={() => onRedirect('/admin/login')} />;
-    }
   }
 
   return <>{children}</>;
@@ -95,22 +89,6 @@ export function PermissionDenied({ onBack }: { onBack?: () => void }) {
           wellness history are unaffected.
         </p>
         {onBack && <Button variant="secondary" onClick={onBack}>Back to your dashboard</Button>}
-      </div>
-    </Card>
-  );
-}
-
-export function TotpRequired({ onContinue }: { onContinue?: () => void }) {
-  return (
-    <Card>
-      <div className="state" role="alert">
-        <TriangleAlert size={48} color="var(--orbit-coral-500)" aria-hidden="true" />
-        <h2 className="state__title">Two-factor verification required</h2>
-        <p className="state__body">
-          Your password has been accepted, but admin data stays locked until you enter the 6-digit
-          code from your authenticator app.
-        </p>
-        {onContinue && <Button variant="primary" onClick={onContinue}>Enter the code</Button>}
       </div>
     </Card>
   );

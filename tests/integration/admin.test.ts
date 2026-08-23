@@ -1,11 +1,9 @@
 /**
- * §6.1 (admin half) and §6.6 — the admin surface at a genuine aal2 session.
+ * §6.1 (admin half) and §6.6 — the admin surface at a genuine signed-in session.
  *
- * The admin tests are split out because reaching aal2 means completing a real
- * TOTP enrolment and challenge against GoTrue for each run. Nothing is faked:
- * the code is computed from the secret GoTrue issued, and GoTrue verifies it.
- * That is what makes "aal1 sees nothing, aal2 sees everything" a real result
- * rather than an assertion about a flag the test set itself.
+ * The admin flow is email + password only, so reaching it is a single real
+ * signInWithPassword call against GoTrue. Nothing is faked: the client below is
+ * a genuine authenticated session and RLS answers to its real JWT.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -16,26 +14,9 @@ import * as legalApi from '@/lib/data/legal';
 
 import { anonClient, stackIsUp, withDb } from './stack';
 import { seedWorld, signedInClient, ADMIN_PASSWORD, STUDENT_PASSWORD, type SeededWorld } from './seed';
-import { totp } from './totp';
 
 let world: SeededWorld;
 let admin: SupabaseClient;
-
-async function adminAtAal2(): Promise<SupabaseClient> {
-  const client = await signedInClient(world.adminEmail, ADMIN_PASSWORD);
-
-  const { data: enrol, error: enrolError } = await client.auth.mfa.enroll({
-    factorType: 'totp', friendlyName: `test-${Date.now()}`,
-  });
-  if (enrolError || !enrol) throw new Error(`enrol failed: ${enrolError?.message}`);
-
-  const { error: verifyError } = await client.auth.mfa.challengeAndVerify({
-    factorId: enrol.id, code: totp(enrol.totp.secret),
-  });
-  if (verifyError) throw new Error(`verify failed: ${verifyError.message}`);
-
-  return client;
-}
 
 beforeAll(async () => {
   expect(await stackIsUp(), 'the local stack must be running').toBe(true);
@@ -43,43 +24,11 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   world = await seedWorld();
-  admin = await adminAtAal2();
+  admin = await signedInClient(world.adminEmail, ADMIN_PASSWORD);
   setDataClient(admin);
 });
 
 afterAll(() => setDataClient(undefined));
-
-describe('the assurance level is real, not a UI flag', () => {
-  it('reports aal2 after the TOTP challenge', async () => {
-    const { data } = await admin.auth.mfa.getAuthenticatorAssuranceLevel();
-    expect(data?.currentLevel).toBe('aal2');
-  });
-
-  it('the JWT itself carries the aal2 claim RLS reads', async () => {
-    const { data } = await admin.auth.getSession();
-    const payload = JSON.parse(
-      Buffer.from(data.session!.access_token.split('.')[1]!, 'base64url').toString(),
-    );
-    expect(payload.aal).toBe('aal2');
-  });
-
-  it('enrolment returns a well-formed otpauth:// URI and a QR to render', async () => {
-    const { data, error } = await admin.auth.mfa.enroll({
-      factorType: 'totp', friendlyName: `uri-check-${Date.now()}`,
-    });
-    expect(error).toBeNull();
-
-    const uri = new URL(data!.totp.uri);
-    expect(uri.protocol).toBe('otpauth:');
-    expect(uri.host).toBe('totp');
-    expect(uri.searchParams.get('secret')).toBe(data!.totp.secret);
-    expect(uri.searchParams.get('issuer')).toBeTruthy();
-    // Base32, so an authenticator app can actually consume it.
-    expect(data!.totp.secret).toMatch(/^[A-Z2-7]+=*$/);
-    // Phase 2 drew a placeholder; this is a real image from the server.
-    expect(data!.totp.qr_code).toMatch(/^data:image\/svg\+xml|^<svg/);
-  });
-});
 
 describe('platform KPIs', () => {
   it('returns real counts drawn from the seeded data', async () => {
@@ -153,7 +102,7 @@ describe('API keys', () => {
     }
   });
 
-  it('cannot reach the raw table even at aal2', async () => {
+  it('cannot reach the raw table even as a signed-in admin', async () => {
     const { data, error } = await admin.from('admin_api_keys').select('encrypted_key');
     expect(error ?? (data ?? []).length === 0).toBeTruthy();
     expect(data ?? []).toHaveLength(0);
@@ -298,11 +247,12 @@ describe('§6.6 — the analytics RPC', () => {
     expect(error?.message).toMatch(/admin privileges required/);
   });
 
-  it('is refused to an admin who has only completed the password step', async () => {
-    const aal1 = await signedInClient(world.adminEmail, ADMIN_PASSWORD);
-    const { error } = await aal1
+  it('is granted to an admin on password alone — no second factor to complete', async () => {
+    const passwordOnly = await signedInClient(world.adminEmail, ADMIN_PASSWORD);
+    const { data, error } = await passwordOnly
       .rpc('admin_engagement_timeseries', { p_start_date: world.today, p_end_date: world.today });
-    expect(error?.code).toBe('42501');
+    expect(error).toBeNull();
+    expect(data).toBeTruthy();
   });
 
   it('rejects a reversed range, an oversized range and a null bound', async () => {

@@ -15,19 +15,16 @@ import { addDays, today } from '@/lib/utils/date';
  * admin genuinely cannot read another student's tasks or wellness history. Any
  * screen designed around "fetch this user's tasks" would be unbuildable.
  *
- * Every one of these requires an aal2 session: is_admin_session() demands the
- * JWT's `aal` claim be 'aal2', so a password-only admin session gets a 42501
- * from the database, not a partial view. The screens surface that as the TOTP
- * prompt rather than as an error.
+ * Every one of these requires an admin session: is_admin_session() demands
+ * `profiles.role = 'admin'`, so a non-admin caller gets a 42501 from the
+ * database, not a partial view. There is no second factor — email and
+ * password are the whole flow.
  */
 
 /** Every admin RPC refuses the same way; this turns that into one user-facing state. */
 export class AdminAccessError extends DataError {
   constructor() {
-    super(
-      'This needs a verified admin session. Complete the authenticator step and try again.',
-      '42501',
-    );
+    super('This needs an admin session. Sign in again and try once more.', '42501');
     this.name = 'AdminAccessError';
   }
 }
@@ -139,7 +136,7 @@ export interface AdminApiKeyPublic {
 
 export async function listApiKeys(): Promise<AdminApiKeyPublic[]> {
   // The redacted VIEW, never the table. `admin_api_keys` has no client grant at
-  // all, so `encrypted_key` is unreachable even for an aal2 admin.
+  // all, so `encrypted_key` is unreachable even for a signed-in admin.
   return unwrap<AdminApiKeyPublic[]>(
     await supabase()
       .from('admin_api_keys_public')
@@ -160,8 +157,8 @@ export async function listApiKeys(): Promise<AdminApiKeyPublic[]> {
  * here would put it in the page's JavaScript and in the request body of every
  * user who opens the API-keys screen. The route handler holds it server-side and
  * forwards the admin's own access token, so `is_admin_session()` still evaluates
- * that admin's real aal2 session. The service-role key is not involved: this
- * route elevates nothing, it only keeps one secret off the client.
+ * that admin's real session. The service-role key is not involved: this route
+ * elevates nothing, it only keeps one secret off the client.
  */
 export async function addApiKey(input: {
   name: string; provider: string | null; plaintext_key: string; status: ApiKeyStatus;

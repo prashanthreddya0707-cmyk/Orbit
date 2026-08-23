@@ -16,11 +16,10 @@ import { supabaseAnonKey, supabaseUrl } from '@/lib/supabase/env';
  *
  * WHAT IT DOES NOT DO: it does not use `SUPABASE_SERVICE_ROLE_KEY` and does not
  * elevate anything. It builds an anon-key client carrying the *caller's own*
- * access token, so `is_admin_session()` inside the RPC evaluates that admin's
- * real session and its real `aal` claim. An admin who has only reached aal1, a
- * student, or an unauthenticated caller is refused by the database exactly as
- * they would be calling it directly. The route's only privilege is knowing a
- * secret the browser must not.
+ * access token, so `is_admin_session()` inside the RPC evaluates that caller's
+ * real session. A student or an unauthenticated caller is refused by the
+ * database exactly as they would be calling it directly. The route's only
+ * privilege is knowing a secret the browser must not.
  *
  * `runtime = 'nodejs'` is explicit: the encryption key must be read from the
  * server process environment, and the edge runtime's env is a different surface.

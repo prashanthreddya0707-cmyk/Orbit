@@ -31,7 +31,6 @@
  *      that shows a stale feed and one that white-screens.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { setDataClient } from '@/lib/supabase/client';
 import * as adminApi from '@/lib/data/admin';
@@ -39,18 +38,8 @@ import type { ActivityEventsRow } from '@/lib/types/database';
 
 import { anonClient, stackIsUp, withDb } from './stack';
 import { seedWorld, signedInClient, ADMIN_PASSWORD, STUDENT_PASSWORD, type SeededWorld } from './seed';
-import { totp } from './totp';
 
 let world: SeededWorld;
-
-async function adminAtAal2(): Promise<SupabaseClient> {
-  const client = await signedInClient(world.adminEmail, ADMIN_PASSWORD);
-  const { data: enrol } = await client.auth.mfa.enroll({
-    factorType: 'totp', friendlyName: `rt-${Date.now()}`,
-  });
-  await client.auth.mfa.challengeAndVerify({ factorId: enrol!.id, code: totp(enrol!.totp.secret) });
-  return client;
-}
 
 beforeAll(async () => {
   expect(await stackIsUp(), 'the local stack must be running').toBe(true);
@@ -137,8 +126,8 @@ describe('the replication path Realtime consumes', () => {
 });
 
 describe('the authorization Realtime re-checks before pushing a row', () => {
-  it('lets an aal2 admin read the activity feed', async () => {
-    setDataClient(await adminAtAal2());
+  it('lets a signed-in admin read the activity feed — password alone, no second factor', async () => {
+    setDataClient(await signedInClient(world.adminEmail, ADMIN_PASSWORD));
     const feed = await adminApi.listActivity(10);
     expect(feed.length).toBeGreaterThan(0);
     expect(feed[0]!.summary).toBeTruthy();
@@ -146,11 +135,6 @@ describe('the authorization Realtime re-checks before pushing a row', () => {
 
   it('shows a student nothing, so a subscribed student would receive nothing', async () => {
     setDataClient(await signedInClient(world.studentEmail, STUDENT_PASSWORD));
-    expect(await adminApi.listActivity(10)).toHaveLength(0);
-  });
-
-  it('shows an admin at aal1 nothing either', async () => {
-    setDataClient(await signedInClient(world.adminEmail, ADMIN_PASSWORD));
     expect(await adminApi.listActivity(10)).toHaveLength(0);
   });
 
@@ -174,7 +158,7 @@ describe('the authorization Realtime re-checks before pushing a row', () => {
 
 describe('the client subscription', () => {
   it('returns an unsubscribe function and never throws, with no Realtime server present', async () => {
-    setDataClient(await adminAtAal2());
+    setDataClient(await signedInClient(world.adminEmail, ADMIN_PASSWORD));
 
     const received: ActivityEventsRow[] = [];
     // There is no Realtime endpoint on the local stack, so this cannot connect.
@@ -189,7 +173,7 @@ describe('the client subscription', () => {
   });
 
   it('subscribes to INSERTs on public.activity_events specifically', async () => {
-    const client = await adminAtAal2();
+    const client = await signedInClient(world.adminEmail, ADMIN_PASSWORD);
     setDataClient(client);
 
     const unsubscribe = adminApi.subscribeActivity(() => {});

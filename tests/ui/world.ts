@@ -19,7 +19,6 @@ import {
   reseedData, seedWorld, signedInClient, ADMIN_PASSWORD, STUDENT_PASSWORD,
   type SeededWorld,
 } from '../integration/seed';
-import { totp } from '../integration/totp';
 
 let world: SeededWorld | undefined;
 
@@ -48,7 +47,6 @@ export function currentWorld(): SeededWorld {
 
 /** Creates the accounts and seeds the data once. Call from `beforeAll`. */
 export async function setUpWorld(): Promise<SeededWorld> {
-  adminTotpSecret = undefined;
   clients.clear();
   if (!(await stackIsUp())) {
     throw new Error(
@@ -74,82 +72,11 @@ export async function asOtherStudent(): Promise<SeededWorld> {
   return w;
 }
 
-/**
- * The admin's TOTP secret, enrolled once per file.
- *
- * GoTrue refuses to enrol a *second* factor below aal2, so re-enrolling on every
- * test fails as soon as the first one has verified. Keeping the secret and
- * re-challenging with it is also closer to what actually happens: an admin
- * enrols once and then completes the challenge at each sign-in.
- */
-let adminTotpSecret: string | undefined;
-
-/** Refills the data tables and signs in as an admin with a genuine aal2 session. */
+/** Refills the data tables and signs in as an admin — email and password only. */
 export async function asAdmin(): Promise<SeededWorld> {
   world = await reseedData(currentWorld());
-
-  const client = await clientFor(world.adminEmail, ADMIN_PASSWORD);
-
-  const { data: factors } = await client.auth.mfa.listFactors();
-  const verified = factors?.totp?.find((f) => f.status === 'verified');
-
-  if (verified && adminTotpSecret) {
-    const { data: level } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (level?.currentLevel !== 'aal2') {
-      const { error } = await client.auth.mfa.challengeAndVerify({
-        factorId: verified.id, code: totp(adminTotpSecret),
-      });
-      if (error) throw new Error(`challenge failed: ${error.message}`);
-    }
-  } else {
-    const { data: enrol, error } = await client.auth.mfa.enroll({
-      factorType: 'totp', friendlyName: `ui-${Date.now()}`,
-    });
-    if (error || !enrol) throw new Error(`enrol failed: ${error?.message}`);
-    adminTotpSecret = enrol.totp.secret;
-
-    const { error: verifyError } = await client.auth.mfa.challengeAndVerify({
-      factorId: enrol.id, code: totp(adminTotpSecret),
-    });
-    if (verifyError) throw new Error(`verify failed: ${verifyError.message}`);
-  }
-
-  setDataClient(client);
+  setDataClient(await clientFor(world.adminEmail, ADMIN_PASSWORD));
   return world;
-}
-
-/** An admin who has only completed the password step. */
-export async function asAdminAal1(): Promise<SeededWorld> {
-  world = await reseedData(currentWorld());
-  // A deliberately fresh sign-in: this session must be aal1, and reusing the
-  // cached admin client would hand back one that has already reached aal2.
-  setDataClient(await signedInClient(world.adminEmail, ADMIN_PASSWORD));
-  return world;
-}
-
-/**
- * A brand-new admin account with no MFA factor, for tests about enrolment
- * itself.
- *
- * Needed because GoTrue refuses to enrol a *second* factor below aal2, so once
- * any test has verified one, the "set up two-factor" path is legitimately no
- * longer available on that account.
- */
-export async function asFreshAdmin(): Promise<{ email: string; password: string }> {
-  const { userClient, withDb } = await import('../integration/stack');
-  const email = `fresh.admin.${Date.now()}@orbit.test`;
-
-  const client = await userClient();
-  const { data, error } = await client.auth.signUp({
-    email, password: ADMIN_PASSWORD, options: { data: { full_name: 'Fresh Admin' } },
-  });
-  if (error || !data.user) throw new Error(`could not create ${email}: ${error?.message}`);
-
-  await withDb((db) =>
-    db.query(`update public.profiles set role = 'admin' where id = $1;`, [data.user!.id]));
-
-  setDataClient(client);
-  return { email, password: ADMIN_PASSWORD };
 }
 
 /** A signed-out visitor. */

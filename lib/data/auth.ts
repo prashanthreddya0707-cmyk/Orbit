@@ -4,23 +4,20 @@ import { DataError, supabase, unwrapMaybe } from '@/lib/supabase/client';
 /**
  * Authentication — real Supabase Auth (Phase 3).
  *
- * The assurance level matters and is not cosmetic: Phase 1's RLS requires the
- * JWT's `aal` claim to be 'aal2' for every admin-only row, so an admin who has
- * only completed the password step genuinely cannot read admin data. The UI
- * models the same two levels so it never implies access it cannot back up.
+ * The superadmin flow is email + password only — no second factor. Every
+ * admin-only row is gated by `is_admin_session()`, which now checks nothing
+ * beyond `profiles.role = 'admin'`, so a signed-in admin reads admin data
+ * immediately after `signInWithPassword` succeeds.
  *
  * Nothing here creates a profiles row. `handle_new_user()` does that on the
  * `auth.users` insert, inside the same transaction, which is why a client-side
  * insert would both race it and be rejected.
  */
 
-export type AssuranceLevel = 'aal1' | 'aal2';
-
 export interface Session {
   userId: string;
   email: string;
   role: 'student' | 'admin';
-  aal: AssuranceLevel;
 }
 
 /** The failure copy must not reveal which field was wrong. */
@@ -35,24 +32,12 @@ export class BlockedAccountError extends Error {
   }
 }
 
-/**
- * Reads the assurance level off the *live* session rather than inferring it from
- * how far the user got in the UI. `getAuthenticatorAssuranceLevel()` reports
- * what the current JWT actually claims, which is the same thing RLS will read —
- * so the screen and the database can never disagree about it.
- */
-async function currentAal(): Promise<AssuranceLevel> {
-  const { data } = await supabase().auth.mfa.getAuthenticatorAssuranceLevel();
-  return data?.currentLevel === 'aal2' ? 'aal2' : 'aal1';
-}
-
 async function sessionFor(userId: string, email: string): Promise<Session> {
   const profile = await getProfileForSession(userId);
   return {
     userId,
     email,
     role: profile?.role === 'admin' ? 'admin' : 'student',
-    aal: await currentAal(),
   };
 }
 
@@ -144,7 +129,7 @@ export async function getAdminLoginStatus(email: string): Promise<AdminLoginStat
 
 export async function recordAdminLoginFailure(
   email: string,
-  stage: 'password' | 'mfa',
+  stage: 'password',
 ): Promise<AdminLoginStatus> {
   const { data, error } = await supabase().rpc('record_admin_login_failure', {
     p_email: email, p_stage: stage,
@@ -158,7 +143,7 @@ export async function clearAdminLoginFailures(email: string): Promise<void> {
   if (error) throw new DataError(error.message, error.code ?? null);
 }
 
-/** Step 1 of the admin flow: password only, reaching aal1. */
+/** The admin flow: email + password. No second factor. */
 export async function adminSignIn(email: string, password: string): Promise<Session> {
   const normalised = email.trim().toLowerCase();
 
@@ -190,74 +175,6 @@ export async function adminSignIn(email: string, password: string): Promise<Sess
     throw new DataError(LOGIN_FAILURE_COPY);
   }
 
-  return { userId: data.user.id, email: normalised, role: 'admin', aal: await currentAal() };
-}
-
-/**
- * The enrolment payload. `mfa.enroll()` returns an SVG QR plus the base32 secret
- * and the `otpauth://` URI; the screen renders the QR it is given rather than
- * drawing its own, which is what replaces Phase 2's placeholder.
- */
-export interface TotpEnrolment {
-  factorId: string;
-  secret: string;
-  otpauthUri: string;
-  qrCodeSvg: string;
-}
-
-export async function adminEnrolTotp(email: string): Promise<TotpEnrolment> {
-  // A previous half-finished enrolment leaves an unverified factor behind, and
-  // GoTrue refuses a second enrolment under the same friendly name. Clearing
-  // unverified factors first makes "start over" work instead of dead-ending.
-  const { data: existing } = await supabase().auth.mfa.listFactors();
-  for (const factor of existing?.all ?? []) {
-    if (factor.status === 'unverified') {
-      await supabase().auth.mfa.unenroll({ factorId: factor.id });
-    }
-  }
-
-  const { data, error } = await supabase().auth.mfa.enroll({
-    factorType: 'totp',
-    friendlyName: `Orbit admin (${email})`,
-  });
-  if (error || !data) throw new DataError(error?.message ?? 'Could not start TOTP enrolment.');
-
-  return {
-    factorId: data.id,
-    secret: data.totp.secret,
-    otpauthUri: data.totp.uri,
-    qrCodeSvg: data.totp.qr_code,
-  };
-}
-
-/** The verified TOTP factor for this admin, if enrolment already happened. */
-export async function getTotpFactorId(): Promise<string | null> {
-  const { data, error } = await supabase().auth.mfa.listFactors();
-  if (error) throw new DataError(error.message);
-  return data?.totp?.find((f) => f.status === 'verified')?.id ?? null;
-}
-
-/** Step 2: the TOTP challenge, which is what upgrades the session to aal2. */
-export async function adminVerifyTotp(session: Session, code: string): Promise<Session> {
-  const factorId = await getTotpFactorId()
-    // During first-time enrolment the factor is still unverified — verifying it
-    // is what promotes it, so fall back to whichever factor exists.
-    ?? (await supabase().auth.mfa.listFactors()).data?.all?.[0]?.id;
-
-  if (!factorId) {
-    throw new DataError('No authenticator is set up for this account yet.');
-  }
-
-  const { error } = await supabase().auth.mfa.challengeAndVerify({
-    factorId, code: code.trim(),
-  });
-  if (error) {
-    await recordAdminLoginFailure(session.email, 'mfa');
-    throw new DataError("That code isn't right. Codes refresh every 30 seconds — try the current one.");
-  }
-
-  await clearAdminLoginFailures(session.email);
-  // Read the level back rather than asserting it: if the token did not actually
-  // reach aal2 the admin screens must stay locked, not merely look unlocked.
-  return { ...session, aal: await currentAal() };
+  await clearAdminLoginFailures(normalised);
+  return { userId: data.user.id, email: normalised, role: 'admin' };
 }

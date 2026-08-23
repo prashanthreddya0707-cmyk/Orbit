@@ -15,20 +15,12 @@ import * as adminApi from '@/lib/data/admin';
 
 import { anonClient, serviceClient, stackIsUp, withDb } from './stack';
 import { seedWorld, signedInClient, ADMIN_PASSWORD, STUDENT_PASSWORD, type SeededWorld } from './seed';
-import { totp } from './totp';
 
 let world: SeededWorld;
 
-async function adminAtAal2(): Promise<SupabaseClient> {
-  const client = await signedInClient(world.adminEmail, ADMIN_PASSWORD);
-  const { data: enrol, error } = await client.auth.mfa.enroll({
-    factorType: 'totp', friendlyName: `p4-${Date.now()}`,
-  });
-  if (error || !enrol) throw new Error(`enrol failed: ${error?.message}`);
-  await client.auth.mfa.challengeAndVerify({
-    factorId: enrol.id, code: totp(enrol.totp.secret),
-  });
-  return client;
+/** A signed-in admin session — email and password only, no second factor. */
+async function signedInAdmin(): Promise<SupabaseClient> {
+  return signedInClient(world.adminEmail, ADMIN_PASSWORD);
 }
 
 beforeAll(async () => {
@@ -156,8 +148,8 @@ describe('defect 2 — an admin must be able to revoke an API key', () => {
    * ciphertext is unreachable, and shipped `add_api_key()` with no matching
    * revoke. The UI offered a Remove action with nothing behind it.
    */
-  it('revokes a key at aal2 and returns only the redacted row', async () => {
-    setDataClient(await adminAtAal2());
+  it('revokes a key and returns only the redacted row', async () => {
+    setDataClient(await signedInAdmin());
 
     const before = await adminApi.listApiKeys();
     const target = before.find((k) => k.status === 'connected')!;
@@ -171,7 +163,7 @@ describe('defect 2 — an admin must be able to revoke an API key', () => {
   });
 
   it('never returns the ciphertext from the revoke path', async () => {
-    const admin = await adminAtAal2();
+    const admin = await signedInAdmin();
     const [key] = await withDb(async (db) =>
       (await db.query('select id from public.admin_api_keys limit 1')).rows);
 
@@ -183,13 +175,12 @@ describe('defect 2 — an admin must be able to revoke an API key', () => {
     expect(Object.keys(returned[0]!)).not.toContain('encrypted_key');
   });
 
-  it('refuses a student, an aal1 admin and an anonymous caller', async () => {
+  it('refuses a student and an anonymous caller', async () => {
     const [key] = await withDb(async (db) =>
       (await db.query('select id from public.admin_api_keys limit 1')).rows);
 
     for (const client of [
       await signedInClient(world.studentEmail, STUDENT_PASSWORD),
-      await signedInClient(world.adminEmail, ADMIN_PASSWORD), // aal1 only
       await anonClient(),
     ]) {
       const { error } = await client.rpc('revoke_api_key', { p_id: key.id });
@@ -204,7 +195,7 @@ describe('defect 2 — an admin must be able to revoke an API key', () => {
   });
 
   it('is a no-op for an id that does not exist, rather than an error', async () => {
-    const admin = await adminAtAal2();
+    const admin = await signedInAdmin();
     const { data, error } = await admin.rpc('revoke_api_key', {
       p_id: '00000000-0000-4000-8000-000000000000',
     });
@@ -266,25 +257,35 @@ describe('defect 3 — a routine created today appears in today’s planner', ()
   });
 
   it('is idempotent — calling it twice does not double-create', async () => {
+    // Compared against a snapshot taken after the first call, not an
+    // independently recomputed "expected" count. The earlier version of this
+    // test recomputed active-and-due routines and compared that to the
+    // instance count — which silently diverges from what the seed actually
+    // creates: seedWorld() gives every *active* routine a pending instance for
+    // today regardless of cadence (§ "so recovery actions have something to
+    // act on"), so on a day `routine_due_on` excludes one of them (Evening
+    // walk is 'weekdays' and does not fire on a Saturday or Sunday) the two
+    // formulas disagree even though nothing was actually duplicated. What
+    // idempotency actually means — the second call changes nothing — is
+    // exactly what comparing the same query before and after asserts, and it
+    // holds on every day of the week.
     const student = await signedInClient(world.studentEmail, STUDENT_PASSWORD);
+
+    const countToday = async () => {
+      const [{ n }] = await withDb(async (db) =>
+        (await db.query(
+          `select count(*)::int as n from public.routine_instances
+            where user_id = $1 and occurrence_date = current_date;`, [world.studentId],
+        )).rows);
+      return Number(n);
+    };
+
     await student.rpc('generate_my_routine_instances');
+    const afterFirstCall = await countToday();
+    expect(afterFirstCall).toBeGreaterThan(0);
+
     await student.rpc('generate_my_routine_instances');
-
-    const [{ n }] = await withDb(async (db) =>
-      (await db.query(
-        `select count(*)::int as n from public.routine_instances
-          where user_id = $1 and occurrence_date = current_date;`, [world.studentId],
-      )).rows);
-
-    const [{ active }] = await withDb(async (db) =>
-      (await db.query(
-        `select count(*)::int as active from public.routines
-          where user_id = $1 and is_active
-            and public.routine_due_on(cadence, weekly_day, current_date);`,
-        [world.studentId],
-      )).rows);
-
-    expect(Number(n)).toBe(Number(active));
+    expect(await countToday()).toBe(afterFirstCall);
   });
 
   it('refuses an anonymous caller', async () => {

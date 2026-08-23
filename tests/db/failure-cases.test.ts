@@ -241,7 +241,7 @@ describe('legal document publishing archives rather than overwrites', () => {
     const publish = (body: string) =>
       db().query(
         `select set_config('request.jwt.claims', $1, false)`,
-        [JSON.stringify({ sub: admin, role: 'authenticated', aal: 'aal2' })],
+        [JSON.stringify({ sub: admin, role: 'authenticated' })],
       ).then(() => db().query(`select * from public.publish_legal_document('privacy', $1)`, [body]));
 
     await publish('First version');
@@ -260,7 +260,7 @@ describe('legal document publishing archives rather than overwrites', () => {
   it('refuses a non-admin publishing', async () => {
     await db().query(
       `select set_config('request.jwt.claims', $1, false)`,
-      [JSON.stringify({ sub: USER, role: 'authenticated', aal: 'aal1' })]);
+      [JSON.stringify({ sub: USER, role: 'authenticated' })]);
     const err = await expectDenied(
       db().query(`select public.publish_legal_document('terms', 'sneaky')`));
     expect(err.code).toBe('42501');

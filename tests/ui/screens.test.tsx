@@ -77,9 +77,9 @@ const SCREENS: ScreenCase[] = [
 beforeAll(setUpWorld, 120_000);
 
 /**
- * Each screen renders against the real stack. Admin screens need an aal2
- * session or their queries are refused, which is the behaviour rather than a
- * test convenience — see the RLS suites.
+ * Each screen renders against the real stack. Admin screens need a signed-in
+ * admin session or their queries are refused, which is the behaviour rather
+ * than a test convenience — see the RLS suites.
  */
 beforeEach(async () => {
   await asStudent();

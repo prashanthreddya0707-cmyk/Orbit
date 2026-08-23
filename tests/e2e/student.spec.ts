@@ -260,3 +260,30 @@ test('AI review and Buddy report the documented unavailable path rather than inv
     await expect(page.getByRole('alert')).toBeVisible();
   }
 });
+
+test('the login password field can be shown and hidden with the eye button', async ({ page }) => {
+  await page.goto('/login');
+
+  // Bare "Show"/"Hide", not "Show password" — a label containing "password"
+  // would make getByLabel('Password') itself ambiguous (it matches by
+  // accessible name, case-insensitive substring), breaking every other test
+  // in this suite that signs in. This test pins that regression down directly.
+  const password = page.getByLabel('Password');
+  await expect(password).toHaveCount(1);
+  const toggle = page.getByRole('button', { name: /^show$|^hide$/i });
+
+  await password.fill('a-secret-value');
+  await expect(password).toHaveAttribute('type', 'password');
+  await expect(toggle).toHaveAccessibleName('Show');
+
+  await toggle.click();
+  await expect(password).toHaveAttribute('type', 'text');
+  await expect(password).toHaveValue('a-secret-value');
+  await expect(toggle).toHaveAccessibleName('Hide');
+
+  // Toggling back re-masks it without losing what was typed.
+  await toggle.click();
+  await expect(password).toHaveAttribute('type', 'password');
+  await expect(password).toHaveValue('a-secret-value');
+  await expect(toggle).toHaveAccessibleName('Show');
+});

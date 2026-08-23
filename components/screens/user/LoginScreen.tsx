@@ -5,6 +5,7 @@ import { ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/core/Button';
 import { Card } from '@/components/core/Card';
 import { Field } from '@/components/core/Field';
+import { PasswordInput } from '@/components/core/PasswordInput';
 import { ErrorState, LoadingState, SuccessState } from '@/components/states';
 import { fieldErrors, loginSchema } from '@/lib/schemas';
 import { useScreenState } from '@/lib/state/screen-state';
@@ -113,7 +114,7 @@ export function LoginScreen({
 
             <Field label="Password" error={errors.password} required>
               {(props) => (
-                <input {...props} className="input" type="password" autoComplete="current-password"
+                <PasswordInput {...props} autoComplete="current-password"
                   value={values.password} onChange={set('password')} />
               )}
             </Field>

@@ -18,7 +18,6 @@ import { __sessionEventsInternals } from '@/lib/state/session-events';
 
 import { anonClient, stackIsUp, userClient, withDb } from './stack';
 import { seedWorld, signedInClient, ADMIN_PASSWORD, STUDENT_PASSWORD, type SeededWorld } from './seed';
-import { totp } from './totp';
 
 let world: SeededWorld;
 let client: SupabaseClient;
@@ -43,7 +42,6 @@ describe('sign-up', () => {
     });
 
     expect(session.role).toBe('student');
-    expect(session.aal).toBe('aal1');
 
     // The client never inserted this row.
     const profile = await authApi.getProfileForSession(session.userId);
@@ -67,11 +65,10 @@ describe('sign-up', () => {
 });
 
 describe('sign-in', () => {
-  it('signs a student in and reports their real role and assurance level', async () => {
+  it('signs a student in and reports their real role', async () => {
     const session = await authApi.signIn(world.studentEmail, STUDENT_PASSWORD);
     expect(session.userId).toBe(world.studentId);
     expect(session.role).toBe('student');
-    expect(session.aal).toBe('aal1');
   });
 
   it('refuses a wrong password without revealing which field was wrong', async () => {
@@ -116,39 +113,16 @@ describe('sign-in', () => {
   });
 });
 
-describe('the admin two-step flow', () => {
-  it('reaches aal1 on the password step and reads no admin data there', async () => {
+describe('the admin flow — email and password only, no second factor', () => {
+  it('signs an admin in with just a password and immediately reads admin data', async () => {
     const session = await authApi.adminSignIn(world.adminEmail, ADMIN_PASSWORD);
     expect(session.role).toBe('admin');
-    expect(session.aal).toBe('aal1');
 
-    const { error } = await client.rpc('admin_platform_kpis');
-    expect(error?.code).toBe('42501');
-  });
-
-  it('reaches aal2 through a real TOTP challenge and then reads admin data', async () => {
-    const session = await authApi.adminSignIn(world.adminEmail, ADMIN_PASSWORD);
-
-    const enrolment = await authApi.adminEnrolTotp(world.adminEmail);
-    expect(enrolment.otpauthUri).toMatch(/^otpauth:\/\/totp\//);
-    expect(enrolment.secret).toMatch(/^[A-Z2-7]+=*$/);
-
-    const upgraded = await authApi.adminVerifyTotp(session, totp(enrolment.secret));
-    expect(upgraded.aal).toBe('aal2');
-
+    // is_admin_session() no longer checks aal — a plain password sign-in is a
+    // fully privileged admin session the moment signInWithPassword succeeds.
     const { data, error } = await client.rpc('admin_platform_kpis');
     expect(error).toBeNull();
     expect(data).toBeTruthy();
-  });
-
-  it('rejects a wrong TOTP code and records the failure against the lockout ledger', async () => {
-    const session = await authApi.adminSignIn(world.adminEmail, ADMIN_PASSWORD);
-    await authApi.adminEnrolTotp(world.adminEmail);
-
-    await expect(authApi.adminVerifyTotp(session, '000000')).rejects.toThrow(/code isn't right/i);
-
-    const status = await authApi.getAdminLoginStatus(world.adminEmail);
-    expect(status.attempts_remaining).toBe(4);
   });
 
   it('refuses a student who tries the admin login, with the generic message', async () => {
@@ -178,13 +152,11 @@ describe('the admin two-step flow', () => {
       .rejects.toThrow(/Too many failed attempts/i);
   });
 
-  it('clears the ledger after a successful TOTP verification', async () => {
+  it('clears the ledger after a successful sign-in', async () => {
     await expect(authApi.adminSignIn(world.adminEmail, 'wrong')).rejects.toThrow();
     expect((await authApi.getAdminLoginStatus(world.adminEmail)).attempts_remaining).toBe(4);
 
-    const session = await authApi.adminSignIn(world.adminEmail, ADMIN_PASSWORD);
-    const enrolment = await authApi.adminEnrolTotp(world.adminEmail);
-    await authApi.adminVerifyTotp(session, totp(enrolment.secret));
+    await authApi.adminSignIn(world.adminEmail, ADMIN_PASSWORD);
 
     expect((await authApi.getAdminLoginStatus(world.adminEmail)).attempts_remaining).toBe(5);
   });

@@ -9,8 +9,7 @@ import { AdminLoginScreen } from '@/components/screens/admin/AdminLoginScreen';
 import { ProfileScreen } from '@/components/screens/user/ProfileScreen';
 import { WellnessScreen } from '@/components/screens/user/WellnessScreen';
 import { withDb } from '../integration/stack';
-import { totp } from '../integration/totp';
-import { asAdminAal1, asFreshAdmin, asStudent, currentWorld, setUpWorld } from './world';
+import { asAdmin, asStudent, currentWorld, setUpWorld } from './world';
 import { ADMIN_PASSWORD } from '../integration/seed';
 import { PARENT_CONTACT_REQUIRED_COPY } from '@/lib/schemas';
 import type { TasksRow } from '@/lib/types/database';
@@ -293,7 +292,7 @@ describe('Guided setup', () => {
 describe('Admin login lockout', () => {
   // These drive the real admin account through real GoTrue, so they start from
   // a signed-out client rather than the student one.
-  beforeEach(async () => { await asAdminAal1(); });
+  beforeEach(async () => { await asAdmin(); });
 
   it('counts down to "one attempt left" and then locks out', async () => {
     const { user } = renderScreen(<AdminLoginScreen onSuccess={noop} />, { session: null });
@@ -306,7 +305,7 @@ describe('Admin login lockout', () => {
       await user.type(email, currentWorld().adminEmail);
       await user.clear(password);
       await user.type(password, 'wrong-password');
-      await user.click(screen.getByRole('button', { name: 'Continue' }));
+      await user.click(screen.getByRole('button', { name: 'Log in' }));
     };
 
     // Five failures inside the window lock the email; the fourth is the one
@@ -327,53 +326,16 @@ describe('Admin login lockout', () => {
     expect(await screen.findByText('Locked for 15 minutes')).toBeInTheDocument();
   });
 
-  it('reaches the TOTP step on a correct password, and admin data only after the code', async () => {
+  it('signs in immediately on a correct password — no second factor', async () => {
     const { user } = renderScreen(<AdminLoginScreen onSuccess={noop} />, { session: null });
 
     await user.type(screen.getByLabelText('Admin email'), currentWorld().adminEmail);
     await user.type(screen.getByLabelText('Password'), ADMIN_PASSWORD);
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-
-    // Step 2 is a distinct state, not a redirect straight to the dashboard.
-    expect(await screen.findByText('Enter your 6-digit code')).toBeInTheDocument();
-
-    // Enrol through the screen so there is a real factor to challenge.
-    await user.click(screen.getByRole('button', { name: /haven't set up an authenticator/ }));
-    const secret = (await screen.findByText(/^[A-Z2-7]{16,}$/)).textContent!;
-    await user.click(screen.getByRole('button', { name: /I've added it/ }));
-
-    await user.type(screen.getByLabelText('Authenticator code'), '000000');
-    await user.click(screen.getByRole('button', { name: 'Verify and continue' }));
-    expect(await screen.findByText(/Codes refresh every 30 seconds/)).toBeInTheDocument();
-
-    await user.clear(screen.getByLabelText('Authenticator code'));
-    await user.type(screen.getByLabelText('Authenticator code'), totp(secret));
-    await user.click(screen.getByRole('button', { name: 'Verify and continue' }));
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
 
     expect(await screen.findByText('Signed in to the console')).toBeInTheDocument();
-  });
-
-  it('offers TOTP enrolment with a real secret and a real QR', async () => {
-    // A brand-new admin: GoTrue refuses a second enrolment below aal2, so an
-    // account that has already verified a factor legitimately no longer offers
-    // this path.
-    const fresh = await asFreshAdmin();
-    const { user } = renderScreen(<AdminLoginScreen onSuccess={noop} />, { session: null });
-
-    await user.type(screen.getByLabelText('Admin email'), fresh.email);
-    await user.type(screen.getByLabelText('Password'), fresh.password);
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await user.click(await screen.findByRole('button', { name: /haven't set up an authenticator/ }));
-
-    expect(await screen.findByText('Set up two-factor')).toBeInTheDocument();
-
-    // Phase 3 replaced Phase 2's drawn placeholder with the QR the Auth server
-    // actually returns, so this asserts a real one is on screen.
-    expect(screen.getByRole('img', { name: /QR code for authenticator enrolment/ }))
-      .toBeInTheDocument();
-
-    // A real base32 secret, not the fixed fixture string.
-    expect(screen.getByText(/^[A-Z2-7]{16,}$/)).toBeInTheDocument();
+    // Nothing about a code or an authenticator app is ever shown.
+    expect(screen.queryByText(/6-digit code|authenticator/i)).not.toBeInTheDocument();
   });
 });
 

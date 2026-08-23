@@ -3,7 +3,7 @@ import { render, type RenderResult } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ScreenStateProvider, type ScreenState } from '@/lib/state/screen-state';
-import { SessionProvider, ADMIN_SESSION, ADMIN_SESSION_AAL1, STUDENT_SESSION } from '@/lib/state/session';
+import { SessionProvider, ADMIN_SESSION, STUDENT_SESSION } from '@/lib/state/session';
 import { ToastProvider } from '@/lib/state/toast';
 import type { Session } from '@/lib/data/auth';
 
@@ -50,4 +50,4 @@ export function renderScreen(
 
 export const noop = () => {};
 
-export { ADMIN_SESSION, ADMIN_SESSION_AAL1, STUDENT_SESSION };
+export { ADMIN_SESSION, STUDENT_SESSION };

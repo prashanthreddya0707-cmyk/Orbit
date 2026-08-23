@@ -50,14 +50,6 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export const adminLoginSchema = loginSchema;
 export type AdminLoginInput = z.infer<typeof adminLoginSchema>;
 
-export const totpSchema = z.object({
-  code: z
-    .string()
-    .trim()
-    .regex(/^\d{6}$/, 'Enter the 6-digit code from your authenticator app.'),
-});
-export type TotpInput = z.infer<typeof totpSchema>;
-
 // --- guided setup (one schema per step) ------------------------------------
 export const setupCollegeSchema = z.object({
   college: requiredText('College', 160),

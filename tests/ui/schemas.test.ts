@@ -3,7 +3,7 @@ import {
   adminLoginSchema, apiKeySchema, fieldErrors, goalSchema, legalDocumentSchema, loginSchema,
   parentAccountabilitySchema, PARENT_CONTACT_REQUIRED_COPY, profileSchema, routineBuilderSchema,
   routineSchema, setupCollegeSchema, setupGoalsSchema, setupRoutineSchema, signUpSchema,
-  slashCommandSchema, taskSchema, totpSchema, wellnessGoalsSchema, wellnessLogSchema,
+  slashCommandSchema, taskSchema, wellnessGoalsSchema, wellnessLogSchema,
 } from '@/lib/schemas';
 
 // §8.2 — every Zod schema: a valid case passes, each required field failing
@@ -46,17 +46,6 @@ describe('loginSchema and adminLoginSchema', () => {
     expect(errorFor(loginSchema.safeParse({ email: '', password: '' }), 'email')).toBe('Email is required.');
     expect(errorFor(loginSchema.safeParse({ email: 'a@b.dev', password: '' }), 'password'))
       .toBe('Password is required.');
-  });
-});
-
-describe('totpSchema', () => {
-  it('accepts exactly six digits', () => {
-    expect(totpSchema.safeParse({ code: '314159' }).success).toBe(true);
-  });
-
-  it.each(['12345', '1234567', 'abcdef', ''])('rejects %s', (code) => {
-    expect(errorFor(totpSchema.safeParse({ code }), 'code'))
-      .toBe('Enter the 6-digit code from your authenticator app.');
   });
 });
 

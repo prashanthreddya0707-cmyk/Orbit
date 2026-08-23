@@ -11,14 +11,13 @@ import { supabase } from '@/lib/supabase/client';
 /**
  * The signed-in session.
  *
- * Two fields drive every routing decision, and both mirror something real:
+ * `onboarded` reflects `profiles.onboarded_at`. A null value routes a
+ * logged-in student to guided setup, which is a real rule and not a cosmetic
+ * step order.
  *
- *  - `aal` is the assurance level Supabase stamps into the JWT. Phase 1's RLS
- *    demands 'aal2' for admin rows, so an admin at 'aal1' is routed to the TOTP
- *    challenge rather than to data the database would refuse them anyway.
- *  - `onboarded` reflects `profiles.onboarded_at`. A null value routes a
- *    logged-in student to guided setup, which is a real rule and not a
- *    cosmetic step order.
+ * The admin flow is email + password only — no second factor — so a signed-in
+ * admin session is simply that: signed in. `is_admin_session()` on the
+ * database side no longer checks anything beyond the account's role.
  *
  * Phase 3 replaces the in-memory placeholder with the real Supabase session.
  * `@supabase/ssr` keeps the tokens in cookies, so `restoring` covers the moment
@@ -37,7 +36,6 @@ interface SessionContextValue extends SessionState {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (input: { full_name: string; email: string; password: string }) => Promise<void>;
   adminSignIn: (email: string, password: string) => Promise<void>;
-  verifyTotp: (code: string) => Promise<void>;
   signOut: () => Promise<void>;
   markOnboarded: () => void;
   setSession: (session: Session | null) => void;
@@ -136,15 +134,6 @@ export function SessionProvider({
     setOnboarded(true);
   }, []);
 
-  const verifyTotp = useCallback(
-    async (code: string) => {
-      if (!session) throw new Error('Sign in first.');
-      const upgraded = await auth.adminVerifyTotp(session, code);
-      setSessionRaw(upgraded);
-    },
-    [session],
-  );
-
   const signOut = useCallback(async () => {
     await auth.signOut();
     setSessionRaw(null);
@@ -157,11 +146,11 @@ export function SessionProvider({
   const value = useMemo<SessionContextValue>(
     () => ({
       session, onboarded, blocked, restoring,
-      signIn, signUp, adminSignIn, verifyTotp, signOut, markOnboarded,
+      signIn, signUp, adminSignIn, signOut, markOnboarded,
       setSession: setSessionRaw,
     }),
     [session, onboarded, blocked, restoring,
-     signIn, signUp, adminSignIn, verifyTotp, signOut, markOnboarded],
+     signIn, signUp, adminSignIn, signOut, markOnboarded],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
@@ -182,16 +171,10 @@ export const STUDENT_SESSION: Session = {
   userId: '00000000-0000-4000-8000-000000000001',
   email: 'ananya.rao@vitstudent.ac.in',
   role: 'student',
-  aal: 'aal1',
 };
 
-/** An admin session that has completed TOTP. */
 export const ADMIN_SESSION: Session = {
   userId: '00000000-0000-4000-8000-000000000002',
   email: 'admin.test@orbit.dev',
   role: 'admin',
-  aal: 'aal2',
 };
-
-/** An admin session that has only completed the password step. */
-export const ADMIN_SESSION_AAL1: Session = { ...ADMIN_SESSION, aal: 'aal1' };

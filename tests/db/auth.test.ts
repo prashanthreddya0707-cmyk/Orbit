@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  asAdmin, asAdminAal1, asAnon, asUser, closeDb, createUser, db,
+  asAdmin, asAnon, asUser, closeDb, createUser, db,
   expectDenied, expectNoRowsAffected, rebuildSchema, truncateAll, uuid,
 } from '../helpers/db';
 
@@ -226,15 +226,8 @@ describe('admin login lockout (§4)', () => {
   });
 });
 
-describe('admin privilege requires a second factor (aal2)', () => {
-  it('denies admin-only data to a password-only session', async () => {
-    const err = await expectDenied(
-      asAdminAal1(ADMIN, (c) => c.query(`select public.admin_platform_kpis()`)),
-    );
-    expect(err.code).toBe('42501');
-  });
-
-  it('grants it once TOTP has been verified', async () => {
+describe('admin privilege requires only the admin role — no second factor', () => {
+  it('grants admin-only data on a plain signed-in session', async () => {
     const kpis = await asAdmin(ADMIN, async (c) => {
       const { rows } = await c.query(`select public.admin_platform_kpis() as k`);
       return rows[0].k;
@@ -243,13 +236,26 @@ describe('admin privilege requires a second factor (aal2)', () => {
     expect(typeof kpis.registered_users).toBe('number');
   });
 
-  it('hides other users’ profiles from an aal1 admin session', async () => {
-    const rows = await asAdminAal1(ADMIN, async (c) => {
+  it('shows other users’ profiles to a signed-in admin', async () => {
+    const rows = await asAdmin(ADMIN, async (c) => {
       const r = await c.query(`select id from public.profiles`);
       return r.rows;
     });
-    // Only their own row comes back.
-    expect(rows).toHaveLength(1);
-    expect(rows[0].id).toBe(ADMIN);
+    // profiles_select_own_or_admin uses is_admin_session() too, so an admin
+    // sees every row, not only their own.
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.map((r) => r.id)).toContain(ADMIN);
+  });
+
+  it('still refuses admin-only data to a non-admin, signed in or not', async () => {
+    const asStudent = await expectDenied(
+      asUser(STUDENT, (c) => c.query(`select public.admin_platform_kpis()`)),
+    );
+    expect(asStudent.code).toBe('42501');
+
+    const asVisitor = await expectDenied(
+      asAnon((c) => c.query(`select public.admin_platform_kpis()`)),
+    );
+    expect(asVisitor.code).toBe('42501');
   });
 });

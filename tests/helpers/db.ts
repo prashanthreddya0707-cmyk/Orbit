@@ -72,15 +72,11 @@ export const asUser = <T>(userId: string, fn: (c: Client) => Promise<T>) =>
   asRole('authenticated', { sub: userId, aal: 'aal1' }, fn);
 
 /**
- * An admin session that has completed TOTP. is_admin_session() requires aal2,
- * so this is what an admin screen looks like after challengeAndVerify().
+ * A signed-in admin session. is_admin_session() checks only the account's
+ * role — email and password are the whole flow, no second factor.
  */
 export const asAdmin = <T>(userId: string, fn: (c: Client) => Promise<T>) =>
-  asRole('authenticated', { sub: userId, aal: 'aal2' }, fn);
-
-/** An admin who has signed in with a password but not yet passed the second factor. */
-export const asAdminAal1 = <T>(userId: string, fn: (c: Client) => Promise<T>) =>
-  asRole('authenticated', { sub: userId, aal: 'aal1' }, fn);
+  asRole('authenticated', { sub: userId }, fn);
 
 /** A logged-out visitor. */
 export const asAnon = <T>(fn: (c: Client) => Promise<T>) => asRole('anon', null, fn);

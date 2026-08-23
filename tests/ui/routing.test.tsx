@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
-import { renderScreen, ADMIN_SESSION, ADMIN_SESSION_AAL1, STUDENT_SESSION } from './harness';
+import { renderScreen, ADMIN_SESSION, STUDENT_SESSION } from './harness';
 import { NotFoundResource, NotFoundState, RouteGuard } from '@/components/app/RouteGuard';
 
 /**
@@ -65,18 +65,7 @@ describe('RouteGuard', () => {
     expect(screen.queryByText('Protected content')).not.toBeInTheDocument();
   });
 
-  // is_admin_session() requires aal2; an aal1 admin would read zero rows.
-  it('routes an aal1 admin to the two-factor challenge, not the data', async () => {
-    const onRedirect = vi.fn();
-    renderScreen(
-      <RouteGuard requires="admin" onRedirect={onRedirect}><Protected /></RouteGuard>,
-      { session: ADMIN_SESSION_AAL1 },
-    );
-    expect(await screen.findByText('Two-factor verification required')).toBeInTheDocument();
-    expect(screen.queryByText('Protected content')).not.toBeInTheDocument();
-  });
-
-  it('lets an aal2 admin through', () => {
+  it('lets a signed-in admin through with no second-factor check', () => {
     const onRedirect = vi.fn();
     renderScreen(
       <RouteGuard requires="admin" onRedirect={onRedirect}><Protected /></RouteGuard>,

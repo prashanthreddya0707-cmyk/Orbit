@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { AppShell, ADMIN_NAV } from './AppShell';
 import { RouteGuard } from './RouteGuard';
 
-/** Wraps every admin screen: aal2 guard plus the admin shell. */
+/** Wraps every admin screen: the admin-role guard plus the admin shell. */
 export function AdminPage({
   title, subtitle, children,
 }: {
