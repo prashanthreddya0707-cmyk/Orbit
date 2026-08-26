@@ -108,7 +108,7 @@ describe('sign-in', () => {
     // Writes do not: can_write_own() excludes blocked users.
     await expect(tasksApi.createTask({
       title: 'should not save', task_date: world.today,
-      scheduled_time: null, tag: null, priority: 'Normal',
+      scheduled_time: null, tag: null, priority: 'Normal', duration_minutes: null,
     })).rejects.toBeInstanceOf(DataError);
   });
 });
@@ -217,6 +217,7 @@ describe('session lifetime', () => {
     setDataClient(await anonClient());
     await expect(tasksApi.createTask({
       title: 'x', task_date: world.today, scheduled_time: null, tag: null, priority: 'Normal',
+      duration_minutes: null,
     })).rejects.toBeInstanceOf(DataError);
   });
 });

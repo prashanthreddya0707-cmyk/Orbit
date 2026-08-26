@@ -11,7 +11,6 @@ import { Badge } from '@/components/core/Badge';
 import { IconButton } from '@/components/core/IconButton';
 import { Button } from '@/components/core/Button';
 import { ConfirmDialog } from '@/components/core/Modal';
-import { ScreenStateSwitcher } from '@/lib/state/screen-state';
 import { useSession } from '@/lib/state/session';
 
 /**
@@ -60,12 +59,11 @@ export interface AppShellProps {
   actions?: React.ReactNode;
   unreadCount?: number;
   children: React.ReactNode;
-  showStateSwitcher?: boolean;
 }
 
 export function AppShell({
   title, subtitle, nav = STUDENT_NAV, currentPath, actions,
-  unreadCount = 0, children, showStateSwitcher = true,
+  unreadCount = 0, children,
 }: AppShellProps) {
   const { signOut } = useSession();
   const [confirmLogout, setConfirmLogout] = React.useState(false);
@@ -176,8 +174,6 @@ export function AppShell({
         description="You'll need to sign in again to see your plan, routines and wellness history."
         confirmLabel="Log out"
       />
-
-      {showStateSwitcher && <ScreenStateSwitcher />}
     </div>
   );
 }

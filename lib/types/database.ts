@@ -221,6 +221,7 @@ export interface ProfilesRow {
   blocked_by: string | null;
   onboarded_at: string | null;
   deletion_requested_at: string | null;
+  notifications_enabled: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -274,6 +275,7 @@ export interface TasksRow {
   status: TaskStatus;
   source: TaskSource;
   routine_id: string | null;
+  duration_minutes: number | null;
   completed_at: string | null;
   created_at: string;
   updated_at: string;

@@ -5,7 +5,8 @@ import { Pause, Play, Plus, Square } from 'lucide-react';
 import { Button } from '@/components/core/Button';
 import { Card } from '@/components/core/Card';
 import { Field } from '@/components/core/Field';
-import { Modal } from '@/components/core/Modal';
+import { ConfirmDialog, Modal } from '@/components/core/Modal';
+import { RescheduleModal } from '@/components/app/RescheduleModal';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { TaskItem } from '@/components/app/TaskItem';
 import { ProgressBar } from '@/components/data/ProgressBar';
@@ -17,8 +18,20 @@ import { useAction } from '@/lib/state/use-action';
 import { useToast } from '@/lib/state/toast';
 import * as tasksApi from '@/lib/data/tasks';
 import { fieldErrors, taskSchema } from '@/lib/schemas';
-import { TaskPriorityValues, TaskTagValues, type TasksRow } from '@/lib/types/database';
-import { today } from '@/lib/utils/date';
+import { TaskPriorityValues, TaskTagValues, type TasksRow, type TaskTag } from '@/lib/types/database';
+import { formatDateLong, formatTime, today } from '@/lib/utils/date';
+
+/** Groups tasks by tag, in a fixed order, keeping each group's own time order. */
+const TAG_GROUPS: { tag: TaskTag | null; label: string }[] = [
+  ...TaskTagValues.map((tag) => ({ tag, label: tag })),
+  { tag: null, label: 'Uncategorised' },
+];
+
+function groupByTag(rows: TasksRow[]): { label: string; tasks: TasksRow[] }[] {
+  return TAG_GROUPS
+    .map(({ tag, label }) => ({ label, tasks: rows.filter((t) => t.tag === tag) }))
+    .filter((group) => group.tasks.length > 0);
+}
 
 /**
  * Smart Daily Planner.
@@ -34,6 +47,9 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
   const act = useAction();
   const [addOpen, setAddOpen] = React.useState(false);
   const [focusTask, setFocusTask] = React.useState<TasksRow | null>(null);
+  const [editTask, setEditTask] = React.useState<TasksRow | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = React.useState<TasksRow | null>(null);
+  const [confirmComplete, setConfirmComplete] = React.useState<TasksRow | null>(null);
 
   const list = tasks.data ?? [];
   const open = list.filter((t) => t.status !== 'done');
@@ -41,21 +57,30 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
   const percent = list.length ? (done.length / list.length) * 100 : 0;
   const nowMinutes = new Date().getHours() * 60 + new Date().getMinutes();
 
-  const toggle = (id: string) => act(async () => {
-    const task = list.find((t) => t.id === id);
-    if (!task) return;
-    if (task.status === 'done') {
-      await tasksApi.uncompleteTask(id);
-    } else {
-      await tasksApi.completeTask(id);
-      showToast(`${task.title} completed.`);
-    }
+  const finishComplete = (task: TasksRow) => act(async () => {
+    await tasksApi.completeTask(task.id);
+    showToast(`${task.title} completed.`);
     // Tasks and wellness both: completing a task can resolve a pending parent
     // alert and, when the task came from a routine with a linked metric, credit
     // that metric — so the score the ring shows is no longer current. Neither
     // number is recomputed here; the server owns both and is asked again.
     await invalidate(qk.tasks(), qk.wellness(), qk.notifications());
   });
+
+  // Marking something done is a state change worth a deliberate answer;
+  // un-marking it is the undo of that same action, so it applies at once.
+  const toggle = (id: string) => {
+    const task = list.find((t) => t.id === id);
+    if (!task) return;
+    if (task.status === 'done') {
+      act(async () => {
+        await tasksApi.uncompleteTask(id);
+        await invalidate(qk.tasks(), qk.wellness(), qk.notifications());
+      });
+    } else {
+      setConfirmComplete(task);
+    }
+  };
 
   return (
     <>
@@ -73,7 +98,7 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
         <Card>
           <SectionHeader
             title="Today's progress"
-            subtitle={`${done.length} of ${list.length} complete`}
+            subtitle={`${formatDateLong(today())} · ${done.length} of ${list.length} complete`}
             action={
               <Button variant="primary" iconLeft={<Plus size={16} />} onClick={() => setAddOpen(true)}>
                 Add task
@@ -89,32 +114,34 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
             {open.length === 0 ? (
               <p className="body muted" style={{ margin: 0 }}>Everything on today's plan is done.</p>
             ) : (
-              <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                {open.map((task) => (
-                  <TaskItem
-                    key={task.id}
-                    task={task}
-                    nowMinutes={nowMinutes}
-                    onToggle={toggle}
-                    onStartFocus={(id) => setFocusTask(list.find((t) => t.id === id) ?? null)}
-                    onReschedule={(id) => act(async () => {
-                      await tasksApi.rescheduleTask(id, '16:00:00');
-                      await invalidate(qk.tasks());
-                      showToast('Task rescheduled to 4:00 PM.');
-                    })}
-                    onMoveToTomorrow={(id) => act(async () => {
-                      await tasksApi.moveTaskToTomorrow(id);
-                      await invalidate(qk.tasks());
-                      showToast('Moved to tomorrow.');
-                    })}
-                    onDelete={(id) => act(async () => {
-                      await tasksApi.deleteTask(id);
-                      await invalidate(qk.tasks());
-                      showToast('Task deleted.');
-                    })}
-                  />
-                ))}
-              </ul>
+              groupByTag(open).map((group) => (
+                <div key={group.label} style={{ marginBottom: 'var(--space-4)' }}>
+                  <SectionHeader title={group.label} as="h3" />
+                  <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                    {group.tasks.map((task) => (
+                      <TaskItem
+                        key={task.id}
+                        task={task}
+                        nowMinutes={nowMinutes}
+                        onToggle={toggle}
+                        onEdit={(id) => setEditTask(list.find((t) => t.id === id) ?? null)}
+                        onStartFocus={(id) => setFocusTask(list.find((t) => t.id === id) ?? null)}
+                        onReschedule={(id) => setRescheduleTarget(list.find((t) => t.id === id) ?? null)}
+                        onMoveToTomorrow={(id) => act(async () => {
+                          await tasksApi.moveTaskToTomorrow(id);
+                          await invalidate(qk.tasks());
+                          showToast('Moved to tomorrow.');
+                        })}
+                        onDelete={(id) => act(async () => {
+                          await tasksApi.deleteTask(id);
+                          await invalidate(qk.tasks());
+                          showToast('Task deleted.');
+                        })}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              ))
             )}
           </Card>
 
@@ -123,11 +150,21 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
             {done.length === 0 ? (
               <p className="body muted" style={{ margin: 0 }}>Nothing completed yet today.</p>
             ) : (
-              <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                {done.map((task) => (
-                  <TaskItem key={task.id} task={task} onToggle={toggle} />
-                ))}
-              </ul>
+              groupByTag(done).map((group) => (
+                <div key={group.label} style={{ marginBottom: 'var(--space-4)' }}>
+                  <SectionHeader title={group.label} as="h3" />
+                  <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                    {group.tasks.map((task) => (
+                      <TaskItem
+                        key={task.id}
+                        task={task}
+                        onToggle={toggle}
+                        onEdit={(id) => setEditTask(list.find((t) => t.id === id) ?? null)}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              ))
             )}
           </Card>
         </div>
@@ -142,14 +179,51 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
       * "Add a task". Leaving it inside meant a brand-new user with nothing
       * planned could click the primary call to action and have nothing happen.
       */}
-    <AddTaskModal
+    <TaskFormModal
       open={addOpen}
+      task={null}
       onClose={() => setAddOpen(false)}
-      onCreated={(title) => act(async () => {
+      onSaved={(saved) => act(async () => {
         setAddOpen(false);
         await invalidate(qk.tasks());
-        showToast(`${title} added to today's plan.`);
+        showToast(`${saved.title} added to today's plan.`);
       })}
+    />
+
+    <TaskFormModal
+      open={editTask !== null}
+      task={editTask}
+      onClose={() => setEditTask(null)}
+      onSaved={(saved) => act(async () => {
+        setEditTask(null);
+        await invalidate(qk.tasks());
+        showToast(`${saved.title} updated.`);
+      })}
+    />
+
+    <RescheduleModal
+      target={rescheduleTarget ? { id: rescheduleTarget.id, label: rescheduleTarget.title, time: rescheduleTarget.scheduled_time } : null}
+      onClose={() => setRescheduleTarget(null)}
+      onRescheduled={(time) => act(async () => {
+        const task = rescheduleTarget!;
+        setRescheduleTarget(null);
+        await tasksApi.rescheduleTask(task.id, `${time}:00`);
+        await invalidate(qk.tasks());
+        showToast(`${task.title} rescheduled to ${formatTime(`${time}:00`)}.`);
+      })}
+    />
+
+    <ConfirmDialog
+      open={confirmComplete !== null}
+      onClose={() => setConfirmComplete(null)}
+      onConfirm={() => {
+        const task = confirmComplete!;
+        setConfirmComplete(null);
+        finishComplete(task);
+      }}
+      title="Mark this task as complete?"
+      description={confirmComplete ? `"${confirmComplete.title}" will move to your completed list for today.` : ''}
+      confirmLabel="Mark complete"
     />
 
     <FocusTimerModal task={focusTask} onClose={() => setFocusTask(null)} />
@@ -157,25 +231,38 @@ export function PlannerScreen({ onNavigate }: { onNavigate: (path: string) => vo
   );
 }
 
-function AddTaskModal({
-  open, onClose, onCreated,
+function toFormValues(task: TasksRow | null) {
+  return {
+    title: task?.title ?? '',
+    task_date: task?.task_date ?? today(),
+    scheduled_time: task?.scheduled_time ? task.scheduled_time.slice(0, 5) : '',
+    tag: (task?.tag ?? 'Career') as string,
+    priority: (task?.priority ?? 'Normal') as string,
+    duration_minutes: task?.duration_minutes != null ? String(task.duration_minutes) : '',
+  };
+}
+
+function TaskFormModal({
+  open, task, onClose, onSaved,
 }: {
   open: boolean;
+  task: TasksRow | null;
   onClose: () => void;
-  onCreated: (title: string) => void | Promise<void>;
+  onSaved: (task: TasksRow) => void | Promise<void>;
 }) {
-  const [values, setValues] = React.useState({
-    title: '', task_date: today(), scheduled_time: '', tag: 'Career' as string, priority: 'Normal' as string,
-  });
+  const isEdit = task !== null;
+  const [values, setValues] = React.useState(() => toFormValues(task));
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [saving, setSaving] = React.useState(false);
 
   React.useEffect(() => {
     if (open) {
-      setValues({ title: '', task_date: today(), scheduled_time: '', tag: 'Career', priority: 'Normal' });
+      setValues(toFormValues(task));
       setErrors({});
     }
-  }, [open]);
+    // Re-seeds whenever a different task is opened for editing, not just on open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, task?.id]);
 
   const submit = async () => {
     const parsed = taskSchema.safeParse(values);
@@ -186,14 +273,18 @@ function AddTaskModal({
     setErrors({});
     setSaving(true);
     try {
-      await tasksApi.createTask({
+      const payload = {
         title: parsed.data.title,
         task_date: parsed.data.task_date,
         scheduled_time: parsed.data.scheduled_time ? `${parsed.data.scheduled_time}:00` : null,
         tag: parsed.data.tag,
         priority: parsed.data.priority,
-      });
-      await onCreated(parsed.data.title);
+        duration_minutes: parsed.data.duration_minutes,
+      };
+      const saved = isEdit
+        ? await tasksApi.updateTask(task!.id, payload)
+        : await tasksApi.createTask(payload);
+      await onSaved(saved);
     } finally {
       setSaving(false);
     }
@@ -203,12 +294,12 @@ function AddTaskModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Add a task"
-      description="Tag it and set a priority so Orbit can tell you what to do first."
+      title={isEdit ? 'Edit task' : 'Add a task'}
+      description="Tag it, set a priority and estimate how long it will take so Orbit can tell you what to do first."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={submit} loading={saving}>Add task</Button>
+          <Button variant="primary" onClick={submit} loading={saving}>{isEdit ? 'Save changes' : 'Add task'}</Button>
         </>
       }
     >
@@ -223,6 +314,12 @@ function AddTaskModal({
           {(p) => (
             <input {...p} className="input" type="time" value={values.scheduled_time}
               onChange={(e) => setValues((v) => ({ ...v, scheduled_time: e.target.value }))} />
+          )}
+        </Field>
+        <Field label="Estimated duration in minutes (optional)" error={errors.duration_minutes}>
+          {(p) => (
+            <input {...p} className="input" type="number" min={1} max={1440} value={values.duration_minutes}
+              onChange={(e) => setValues((v) => ({ ...v, duration_minutes: e.target.value }))} />
           )}
         </Field>
         <Field label="Tag" error={errors.tag}>

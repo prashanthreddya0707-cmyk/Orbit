@@ -50,7 +50,7 @@ export function AdminRealtimeScreen({ onNavigate }: { onNavigate: (path: string)
       onSuccessAction={() => onNavigate('/admin/realtime')}
       loadingLabel="Connecting to the live stream"
     >
-      <div className="grid grid--4">
+      <div className="grid grid--2">
         {GROUPS.map((group) => {
           const groupEvents = events.filter((e) => group.types.includes(e.event_type));
           return (

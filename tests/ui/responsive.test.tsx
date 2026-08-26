@@ -21,7 +21,7 @@ const css = readFileSync(path.resolve(__dirname, '../../styles/globals.css'), 'u
 describe('app shell renders both layouts', () => {
   it('renders a desktop sidebar and a mobile bottom nav', () => {
     const { container } = renderScreen(
-      <AppShell title="Dashboard" currentPath="/dashboard" showStateSwitcher={false}>
+      <AppShell title="Dashboard" currentPath="/dashboard">
         <p>Body</p>
       </AppShell>,
     );
@@ -31,7 +31,7 @@ describe('app shell renders both layouts', () => {
 
   it('marks the current page in both navigations', () => {
     const { container } = renderScreen(
-      <AppShell title="Planner" currentPath="/planner" showStateSwitcher={false}>
+      <AppShell title="Planner" currentPath="/planner">
         <p>Body</p>
       </AppShell>,
     );
@@ -43,7 +43,7 @@ describe('app shell renders both layouts', () => {
 
   it('keeps the bottom nav to five destinations for thumb reach', () => {
     const { container } = renderScreen(
-      <AppShell title="Dashboard" currentPath="/dashboard" showStateSwitcher={false}>
+      <AppShell title="Dashboard" currentPath="/dashboard">
         <p>Body</p>
       </AppShell>,
     );
@@ -53,7 +53,7 @@ describe('app shell renders both layouts', () => {
 
   it('uses the admin navigation when given it', () => {
     const { container } = renderScreen(
-      <AppShell title="Admin" nav={ADMIN_NAV} currentPath="/admin/users" showStateSwitcher={false}>
+      <AppShell title="Admin" nav={ADMIN_NAV} currentPath="/admin/users">
         <p>Body</p>
       </AppShell>,
     );
@@ -63,7 +63,7 @@ describe('app shell renders both layouts', () => {
 
   it('exposes a skip link target for keyboard users', () => {
     renderScreen(
-      <AppShell title="Dashboard" currentPath="/dashboard" showStateSwitcher={false}>
+      <AppShell title="Dashboard" currentPath="/dashboard">
         <p>Body</p>
       </AppShell>,
     );

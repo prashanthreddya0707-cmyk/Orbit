@@ -84,6 +84,8 @@ test('sign up → guided setup → dashboard → create a task → complete it �
   await expect(bar).toHaveAttribute('aria-valuenow', '0');
 
   await page.getByRole('checkbox', { name: 'Complete Write the DBMS report' }).click();
+  await page.getByRole('dialog', { name: 'Mark this task as complete?' })
+    .getByRole('button', { name: 'Mark complete' }).click();
 
   await expect(page.getByText('1 of 2 complete')).toBeVisible();
   await expect(bar).toHaveAttribute('aria-valuenow', '50');

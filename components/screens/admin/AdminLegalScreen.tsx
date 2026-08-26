@@ -6,6 +6,7 @@ import { Button } from '@/components/core/Button';
 import { Field } from '@/components/core/Field';
 import { ConfirmDialog } from '@/components/core/Modal';
 import { TabPanel, Tabs } from '@/components/core/Tabs';
+import { MarkdownLite } from '@/components/app/MarkdownLite';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
 import { useOrbitQuery } from '@/lib/state/use-orbit-query';
@@ -99,7 +100,12 @@ export function AdminLegalScreen({ onNavigate }: { onNavigate: (path: string) =>
               }
             />
 
-            <Field label="Document body" error={errors.body} required>
+            <Field
+              label="Document body"
+              hint="# and ## start a heading; _text_ and **text** for emphasis. This is everything the reader supports."
+              error={errors.body}
+              required
+            >
               {(p) => (
                 <textarea
                   {...p}
@@ -112,6 +118,13 @@ export function AdminLegalScreen({ onNavigate }: { onNavigate: (path: string) =>
             </Field>
           </Card>
         </TabPanel>
+
+        <Card>
+          <SectionHeader title="Preview" subtitle="Exactly what students will see once this is published." as="h3" />
+          <div style={{ maxWidth: '72ch' }}>
+            {body.trim() ? <MarkdownLite text={body} /> : <p className="body muted">Nothing to preview yet.</p>}
+          </div>
+        </Card>
 
         <Card>
           <SectionHeader title="Version history" subtitle="Publishing archives the previous version rather than replacing it." as="h3" />

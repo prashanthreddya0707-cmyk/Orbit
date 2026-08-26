@@ -81,6 +81,8 @@ test('a write attempted while offline is reported, not silently dropped', async 
   // different failure and not the one worth asserting.
   await context.setOffline(true);
   await page.getByRole('checkbox', { name: 'Complete Offline task' }).click();
+  await page.getByRole('dialog', { name: 'Mark this task as complete?' })
+    .getByRole('button', { name: 'Mark complete' }).click();
 
   // TanStack's default network mode *pauses* work it believes is offline, which
   // would leave the click with no visible outcome at all. The app sets
@@ -144,6 +146,8 @@ test('a deleted resource is reported as missing, not rendered from cache', async
   await withDb((db) => db.query('delete from public.tasks where id = $1', [taskId]));
 
   await page.getByRole('checkbox', { name: 'Complete Vanishing task' }).click();
+  await page.getByRole('dialog', { name: 'Mark this task as complete?' })
+    .getByRole('button', { name: 'Mark complete' }).click();
 
   // The refusal is surfaced; the row does not silently appear completed.
   // Filtered by content rather than by position: Next renders its own empty

@@ -3,6 +3,7 @@
 import React from 'react';
 import { Card } from '@/components/core/Card';
 import { TabPanel, Tabs } from '@/components/core/Tabs';
+import { MarkdownLite } from '@/components/app/MarkdownLite';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
 import { useOrbitQuery } from '@/lib/state/use-orbit-query';
@@ -48,8 +49,8 @@ export function LegalScreen({ onNavigate }: { onNavigate: (path: string) => void
               title={tab === 'terms' ? 'Terms of Service' : 'Privacy Policy'}
               subtitle={doc.data ? `Version ${doc.data.version} — the currently published document` : undefined}
             />
-            <div className="body" style={{ whiteSpace: 'pre-line', maxWidth: '72ch' }}>
-              {doc.data?.body}
+            <div style={{ maxWidth: '72ch' }}>
+              {doc.data && <MarkdownLite text={doc.data.body} />}
             </div>
           </Card>
         </TabPanel>

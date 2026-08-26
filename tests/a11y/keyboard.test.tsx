@@ -239,7 +239,7 @@ describe('product dialogs, keyboard only', () => {
   it('Logout confirmation from the shell', async () => {
     const { AppShell } = await import('@/components/app/AppShell');
     const { user } = renderScreen(
-      <AppShell title="Dashboard" currentPath="/dashboard" showStateSwitcher={false}>
+      <AppShell title="Dashboard" currentPath="/dashboard">
         <p>Body</p>
       </AppShell>,
     );

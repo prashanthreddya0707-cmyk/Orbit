@@ -21,6 +21,7 @@ export interface CreateTaskInput {
   scheduled_time: string | null;
   tag: TaskTag | null;
   priority: TaskPriority;
+  duration_minutes: number | null;
 }
 
 export async function listTasks(date: string = today()): Promise<TasksRow[]> {

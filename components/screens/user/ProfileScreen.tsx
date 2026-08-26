@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Trash2, Upload } from 'lucide-react';
+import { Bell, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/core/Button';
 import { Card } from '@/components/core/Card';
 import { Field } from '@/components/core/Field';
@@ -22,6 +22,7 @@ import {
   ParentGracePeriodValues, ParentPriorityThresholdValues,
   type ParentGracePeriod, type ParentPriorityThreshold,
 } from '@/lib/types/database';
+import { COUNTRY_CODES, joinPhone, splitPhone } from '@/lib/utils/phone';
 
 const THRESHOLD_LABEL: Record<ParentPriorityThreshold, string> = {
   high_only: 'High only',
@@ -94,6 +95,15 @@ export function ProfileScreen({ onNavigate }: { onNavigate: (path: string) => vo
             ))}
           </ul>
         </Card>
+
+        <NotificationSettingsCard
+          enabled={profile.data?.notifications_enabled ?? true}
+          onChanged={(enabled) => act(async () => {
+            await profileApi.updateProfile({ notifications_enabled: enabled });
+            await invalidate(qk.profile());
+            showToast(enabled ? 'Notifications are on.' : 'Notifications are off.');
+          })}
+        />
 
         <ParentAccountabilityCard
           initial={parent.data}
@@ -231,6 +241,37 @@ function AccountCard({
   );
 }
 
+function NotificationSettingsCard({
+  enabled, onChanged,
+}: {
+  enabled: boolean;
+  onChanged: (enabled: boolean) => void | Promise<void>;
+}) {
+  return (
+    <Card>
+      <SectionHeader
+        title="Notification settings"
+        subtitle="Missed tasks, missed routines, wellness gaps and goal deadlines."
+        action={
+          <Toggle
+            checked={enabled}
+            onChange={(next) => onChanged(next)}
+            label="Show notifications in your inbox"
+          />
+        }
+      />
+      <div className="row" style={{ gap: 'var(--space-3)', alignItems: 'flex-start' }}>
+        <Bell size={20} color="var(--text-muted)" aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+        <p className="body muted" style={{ margin: 0 }}>
+          {enabled
+            ? "Orbit still tracks what's missed or due either way — this only controls whether your Notifications inbox shows it."
+            : 'Your Notifications inbox is hidden. Orbit keeps tracking what\'s missed or due behind the scenes, so nothing is lost if you turn this back on.'}
+        </p>
+      </div>
+    </Card>
+  );
+}
+
 export function ParentAccountabilityCard({
   initial, onSaved,
 }: {
@@ -246,6 +287,13 @@ export function ParentAccountabilityCard({
     grace_period: (initial?.grace_period ?? '60_min') as ParentGracePeriod,
     daily_alert_cap: initial?.daily_alert_cap ?? 1,
   });
+  // Held separately from `values.parent_phone` rather than re-derived from it
+  // on every render: the phone string is the only place a country code would
+  // otherwise live, so clearing the number to retype it (a normal thing to do)
+  // would blank the string and silently snap the code back to the default.
+  const [phoneCountryCode, setPhoneCountryCode] = React.useState(
+    () => splitPhone(initial?.parent_phone ?? null).countryCode,
+  );
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [saving, setSaving] = React.useState(false);
 
@@ -259,6 +307,7 @@ export function ParentAccountabilityCard({
       grace_period: initial.grace_period,
       daily_alert_cap: initial.daily_alert_cap,
     });
+    setPhoneCountryCode(splitPhone(initial.parent_phone).countryCode);
   }, [initial]);
 
   const contactComplete = Boolean(values.parent_name.trim() && values.parent_phone.trim());
@@ -334,8 +383,34 @@ export function ParentAccountabilityCard({
               onChange={(e) => setValues((v) => ({ ...v, parent_name: e.target.value }))} />}
           </Field>
           <Field label="Their phone number" error={errors.parent_phone || undefined}>
-            {(p) => <input {...p} className="input" type="tel" value={values.parent_phone}
-              onChange={(e) => setValues((v) => ({ ...v, parent_phone: e.target.value }))} />}
+            {(p) => {
+              const { localNumber } = splitPhone(values.parent_phone);
+              return (
+                <div className="row" style={{ gap: 'var(--space-2)' }}>
+                  <label className="sr-only" htmlFor="parent-phone-country">Country code</label>
+                  <select
+                    id="parent-phone-country"
+                    className="select"
+                    style={{ width: 148, flexShrink: 0 }}
+                    value={phoneCountryCode}
+                    onChange={(e) => {
+                      setPhoneCountryCode(e.target.value);
+                      setValues((v) => ({ ...v, parent_phone: joinPhone(e.target.value, splitPhone(v.parent_phone).localNumber) }));
+                    }}
+                  >
+                    {COUNTRY_CODES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+                  </select>
+                  <input
+                    {...p}
+                    className="input"
+                    type="tel"
+                    style={{ flex: 1 }}
+                    value={localNumber}
+                    onChange={(e) => setValues((v) => ({ ...v, parent_phone: joinPhone(phoneCountryCode, e.target.value) }))}
+                  />
+                </div>
+              );
+            }}
           </Field>
         </div>
 

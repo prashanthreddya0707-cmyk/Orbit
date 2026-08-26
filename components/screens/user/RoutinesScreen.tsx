@@ -1,14 +1,14 @@
 'use client';
 
 import React from 'react';
-import { Flame, Plus, Sparkles } from 'lucide-react';
+import { Plus, Sparkles } from 'lucide-react';
 import { Button } from '@/components/core/Button';
 import { Card } from '@/components/core/Card';
 import { Chip } from '@/components/core/Chip';
 import { Field } from '@/components/core/Field';
 import { Modal } from '@/components/core/Modal';
 import { SectionHeader } from '@/components/app/SectionHeader';
-import { Heatmap, type HeatmapDay } from '@/components/data/Heatmap';
+import { StreakTrack, type StreakDay } from '@/components/data/StreakTrack';
 import { ScreenStates } from '@/components/states';
 import { useOrbitQuery } from '@/lib/state/use-orbit-query';
 import { qk } from '@/lib/state/queries';
@@ -45,7 +45,6 @@ export function RoutinesScreen({ onNavigate }: { onNavigate: (path: string) => v
   const act = useAction();
   const [createOpen, setCreateOpen] = React.useState(false);
   const [builderOpen, setBuilderOpen] = React.useState(false);
-  const [expanded, setExpanded] = React.useState<string | null>(null);
 
   const list = routines.data ?? [];
   const all = instances.data ?? [];
@@ -109,40 +108,29 @@ export function RoutinesScreen({ onNavigate }: { onNavigate: (path: string) => v
                   key={routine.id}
                   style={{ borderBottom: '1px solid var(--border-hairline)', padding: 'var(--space-4) 0' }}
                 >
-                  <div className="row row--wrap" style={{ gap: 'var(--space-3)' }}>
-                    <div style={{ flex: 1, minWidth: 200 }}>
-                      <div className="row" style={{ gap: 'var(--space-2)' }}>
-                        <span style={{ fontFamily: 'var(--font-display)', fontSize: 'var(--text-lg)', fontWeight: 600, color: 'var(--text-heading)' }}>
-                          {routine.name}
-                        </span>
-                        {!routine.is_active && <Chip size="sm" status="planned" label="Off" />}
-                        {isMissed && <Chip size="sm" status="live" label="Missed" />}
-                      </div>
-                      <p className="caption" style={{ margin: '2px 0 0' }}>
-                        {CADENCE_LABEL[routine.cadence]}
-                        {routine.cadence === 'weekly' && routine.weekly_day !== null ? ` · ${DAYS[routine.weekly_day]}` : ''}
-                        {' · '}{formatTime(routine.scheduled_time)} · {routine.duration_minutes} min
-                        {routine.wellness_metric ? ` · logs ${routine.wellness_metric_amount} ${routine.wellness_metric}` : ''}
-                      </p>
-                    </div>
-
-                    <div className="row" style={{ gap: 'var(--space-4)' }}>
-                      <span className="row" style={{ gap: 6 }}>
-                        <Flame size={16} color="var(--orbit-coral-500)" aria-hidden="true" />
-                        <span style={{ fontFamily: 'var(--font-display)', fontWeight: 600 }}>
-                          {routine.current_streak}
-                        </span>
-                        <span className="caption">day streak (best {routine.best_streak})</span>
+                  <div>
+                    <div className="row" style={{ gap: 'var(--space-2)' }}>
+                      <span style={{ fontFamily: 'var(--font-display)', fontSize: 'var(--text-lg)', fontWeight: 600, color: 'var(--text-heading)' }}>
+                        {routine.name}
                       </span>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setExpanded(expanded === routine.id ? null : routine.id)}
-                        aria-expanded={expanded === routine.id}
-                      >
-                        {expanded === routine.id ? 'Hide history' : '30-day history'}
-                      </Button>
+                      {!routine.is_active && <Chip size="sm" status="planned" label="Off" />}
+                      {isMissed && <Chip size="sm" status="live" label="Missed" />}
                     </div>
+                    <p className="caption" style={{ margin: '2px 0 0' }}>
+                      {CADENCE_LABEL[routine.cadence]}
+                      {routine.cadence === 'weekly' && routine.weekly_day !== null ? ` · ${DAYS[routine.weekly_day]}` : ''}
+                      {' · '}{formatTime(routine.scheduled_time)} · {routine.duration_minutes} min
+                      {routine.wellness_metric ? ` · logs ${routine.wellness_metric_amount} ${routine.wellness_metric}` : ''}
+                    </p>
+                  </div>
+
+                  <div style={{ marginTop: 'var(--space-3)' }}>
+                    <StreakTrack
+                      label={`This week for ${routine.name}`}
+                      streak={routine.current_streak}
+                      bestStreak={routine.best_streak}
+                      days={buildStreak(all.filter((i) => i.routine_id === routine.id))}
+                    />
                   </div>
 
                   {(isMissed || isPending) && todaysInstance && (
@@ -165,18 +153,6 @@ export function RoutinesScreen({ onNavigate }: { onNavigate: (path: string) => v
                       <Button size="sm" variant="ghost" onClick={() => recover(todaysInstance.id, 'skipped')}>
                         Skip today
                       </Button>
-                    </div>
-                  )}
-
-                  {expanded === routine.id && (
-                    <div style={{ marginTop: 'var(--space-4)' }}>
-                      <Heatmap
-                        label={`30-day consistency for ${routine.name}`}
-                        days={buildHeatmap(all.filter((i) => i.routine_id === routine.id))}
-                      />
-                      <p className="caption" style={{ marginTop: 'var(--space-3)' }}>
-                        Green is completed, red missed, amber skipped or postponed. Blank days were not scheduled.
-                      </p>
                     </div>
                   )}
                 </li>
@@ -216,11 +192,11 @@ export function RoutinesScreen({ onNavigate }: { onNavigate: (path: string) => v
   );
 }
 
-/** Maps the last 30 calendar days onto their instance status. */
-export function buildHeatmap(instances: RoutineInstancesRow[]): HeatmapDay[] {
+/** Maps the last 7 calendar days (including today) onto their instance status. */
+export function buildStreak(instances: RoutineInstancesRow[]): StreakDay[] {
   const byDate = new Map(instances.map((i) => [i.occurrence_date, i.status]));
-  return Array.from({ length: 30 }, (_, idx) => {
-    const date = addDays(today(), idx - 29);
+  return Array.from({ length: 7 }, (_, idx) => {
+    const date = addDays(today(), idx - 6);
     return { date, status: byDate.get(date) ?? 'none' };
   });
 }

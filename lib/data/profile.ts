@@ -33,6 +33,7 @@ export interface ProfilePatch {
   college?: string | null;
   course_and_year?: string | null;
   avatar_url?: string | null;
+  notifications_enabled?: boolean;
 }
 
 export async function updateProfile(patch: ProfilePatch): Promise<ProfilesRow> {

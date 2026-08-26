@@ -220,17 +220,26 @@ async function seedDataFor(accounts: Accounts): Promise<SeededWorld> {
       content: 'Sleep is the single biggest gap: 6.5 hrs against an 8 hr goal costs you 5 of a possible 25 points.' },
   ]);
 
+  // A missed occurrence for yesterday's Evening walk, so the routine_missed
+  // notification below can point at something the "Mark Done" / "Reschedule"
+  // actions on the Notifications screen can actually act on — the same
+  // related_entity_type/id pair notify_once() itself writes in production.
+  const [missedWalkInstance] = await insert(svc, 'routine_instances', [{
+    routine_id: routines[3]!.id, user_id: studentId, occurrence_date: day(-1), status: 'missed',
+  }]);
+
   // --- notifications and a live parent escalation --------------------------
-  const notifSeed: [string, string, string, boolean, string | null][] = [
-    ['task_missed', 'DBMS assignment is overdue', 'Scheduled 11:00 AM, high priority, still open.', false, null],
-    ['routine_missed', "You missed yesterday's evening walk", 'Your streak reset to 0. Tonight starts a new one.', false, null],
-    ['wellness_gap', 'Water intake is behind for today', '6 / 8 glasses with 4 hours left in the day.', false, null],
-    ['parent_escalation', 'Study group — OS midterm prep was rescheduled', 'Moved to 4:00 PM before the grace period ran out.', true, 'resolved'],
-    ['goal_deadline', 'DBMS project deadline is in 2 days', 'Short-term goal · due Friday. Two sessions are planned.', false, null],
-    ['system', 'Weekly review is ready', 'Habit consistency is up 9% on last week.', true, null],
+  const notifSeed: [string, string, string, boolean, string | null, string | null, string | null][] = [
+    ['task_missed', 'DBMS assignment is overdue', 'Scheduled 11:00 AM, high priority, still open.', false, null, 'task', tasks[2]!.id],
+    ['routine_missed', "You missed yesterday's evening walk", 'Your streak reset to 0. Tonight starts a new one.', false, null, 'routine_instance', missedWalkInstance!.id],
+    ['wellness_gap', 'Water intake is behind for today', '6 / 8 glasses with 4 hours left in the day.', false, null, null, null],
+    ['parent_escalation', 'Study group — OS midterm prep was rescheduled', 'Moved to 4:00 PM before the grace period ran out.', true, 'resolved', null, null],
+    ['goal_deadline', 'DBMS project deadline is in 2 days', 'Short-term goal · due Friday. Two sessions are planned.', false, null, null, null],
+    ['system', 'Weekly review is ready', 'Habit consistency is up 9% on last week.', true, null, null, null],
   ];
-  await insert(svc, 'notifications', notifSeed.map(([type, title, body, read, esc], i) => ({
+  await insert(svc, 'notifications', notifSeed.map(([type, title, body, read, esc, relType, relId], i) => ({
     user_id: studentId, type, title, body, escalation_status: esc, read,
+    related_entity_type: relType, related_entity_id: relId,
     created_at: iso(new Date(Date.now() - i * 3_600_000)),
   })));
 
@@ -273,22 +282,28 @@ async function seedDataFor(accounts: Accounts): Promise<SeededWorld> {
     reason: 'Reported for spam in a shared study group', status: 'pending',
   }]);
 
+  // Real Markdown, matching what an admin actually types through the Terms &
+  // Privacy editor's plain textarea — headings and emphasis, nothing fancier.
+  // This is what caught the reader once rendering it as literal text: an admin
+  // writing "## 1. Using Orbit" saw exactly that printed, hashes included.
   await insert(svc, 'legal_documents', [
     {
       doc_type: 'terms', version: 4, is_published: true, published_at: now, published_by: adminId,
       body:
-        '1. Using Orbit\nOrbit is a planning and accountability tool for students. You keep ownership of everything you write into it — plans, routines, goals and wellness entries.\n\n' +
-        "2. Your account\nOne account per person. You're responsible for keeping your login details private, and for the activity that happens under your account.\n\n" +
-        '3. The Telegram companion\nConnecting Telegram is optional. When connected, Orbit sends reminders and accepts logging commands through the bot.\n\n' +
-        '4. Ending your account\nYou can request deletion at any time from your profile. Your plans, routines and wellness history are removed within 30 days of the request.',
+        '# Terms of Service\n\n_Version 4._\n\n' +
+        '## 1. Using Orbit\nOrbit is a planning and accountability tool for students. You keep ownership of everything you write into it — plans, routines, goals and wellness entries.\n\n' +
+        "## 2. Your account\nOne account per person. You're responsible for keeping your login details private, and for the activity that happens under your account.\n\n" +
+        '## 3. The Telegram companion\nConnecting Telegram is optional. When connected, Orbit sends reminders and accepts logging commands through the bot.\n\n' +
+        '## 4. Ending your account\nYou can request deletion at any time from your profile. Your plans, routines and wellness history are removed within 30 days of the request.',
     },
     {
       doc_type: 'privacy', version: 3, is_published: true, published_at: now, published_by: adminId,
       body:
-        '1. What we store\nYour name, college email, and the college and course details you enter during setup; the tasks, routines, goals and wellness figures you record; and, if you connect it, your Telegram account identifier.\n\n' +
-        '2. What we do not do\nWe do not sell your data. Your plans, wellness history and AI conversations are not visible to other users, and platform administrators cannot read them either — those records are restricted at the database level, not merely hidden in the interface.\n\n' +
-        '3. AI processing\nWhen a review is generated, only aggregated figures leave our systems: counts of tasks, streak lengths and wellness averages.\n\n' +
-        '4. Retention and deletion\nYou can request deletion from your profile. Plans, routines and wellness history are permanently removed within 30 days of that request.',
+        '# Privacy Policy\n\n_Version 3._\n\n' +
+        '## 1. What we store\nYour name, college email, and the college and course details you enter during setup; the tasks, routines, goals and wellness figures you record; and, if you connect it, your Telegram account identifier.\n\n' +
+        '## 2. What we do not do\nWe do not sell your data. Your plans, wellness history and AI conversations are not visible to other users, and platform administrators cannot read them either — those records are restricted at the database level, not merely hidden in the interface.\n\n' +
+        '## 3. AI processing\nWhen a review is generated, only aggregated figures leave our systems: counts of tasks, streak lengths and wellness averages.\n\n' +
+        '## 4. Retention and deletion\nYou can request deletion from your profile. Plans, routines and wellness history are permanently removed within 30 days of that request.',
     },
   ]);
 

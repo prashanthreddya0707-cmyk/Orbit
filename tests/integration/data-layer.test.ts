@@ -68,10 +68,11 @@ describe('tasks', () => {
   it('creates a task owned by the caller', async () => {
     const created = await tasksApi.createTask({
       title: 'Write the integration suite', task_date: world.today,
-      scheduled_time: '15:00:00', tag: 'Career', priority: 'High',
+      scheduled_time: '15:00:00', tag: 'Career', priority: 'High', duration_minutes: 45,
     });
     expect(created.user_id).toBe(world.studentId);
     expect(created.status).toBe('todo');
+    expect(created.duration_minutes).toBe(45);
   });
 
   it('completes a task and reads the new status back from the database', async () => {

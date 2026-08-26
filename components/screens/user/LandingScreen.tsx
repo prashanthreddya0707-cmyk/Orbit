@@ -30,7 +30,7 @@ export function LandingScreen({
 
   const features = [
     { icon: <CalendarCheck size={22} />, title: 'Plan your own day', body: 'Tag tasks Career, Health or Wellness, set a priority, and work from one clear list. Orbit never writes the plan for you.' },
-    { icon: <Repeat size={22} />, title: 'Hold your routines', body: 'Recurring templates generate a fresh instance each scheduled day, with streaks and a 30-day history you can actually read.' },
+    { icon: <Repeat size={22} />, title: 'Hold your routines', body: 'Recurring templates generate a fresh instance each scheduled day, with a streak track for each one you can actually read.' },
     { icon: <HeartPulse size={22} />, title: 'Track what fuels it', body: 'Sleep, water, exercise and steps roll into one 0–100 score, so you can see which one is dragging the rest down.' },
     { icon: <Sparkles size={22} />, title: 'Ask Buddy why', body: 'Daily and weekly reviews explain the patterns in your own data — then you decide what to change.' },
   ];
@@ -39,7 +39,7 @@ export function LandingScreen({
     <div className="hero">
       <div className="hero__inner">
         <header className="row row--between" style={{ marginBottom: 'var(--space-12)' }}>
-          <img src="/assets/orbit-logo-full.png" alt="Orbit" style={{ height: 32, objectFit: 'contain' }} />
+          <img src="/assets/orbit-logo-full.png" alt="Orbit" style={{ height: 44, objectFit: 'contain' }} />
           <div className="row" style={{ gap: 'var(--space-3)' }}>
             <Button variant="ghost" onClick={onLogin} style={{ color: 'var(--text-on-shell-muted)' }}>
               Log in

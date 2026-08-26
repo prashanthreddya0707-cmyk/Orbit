@@ -1,6 +1,6 @@
 import React from 'react';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { renderScreen, ADMIN_SESSION, noop } from './harness';
 import { asAdmin, asOtherStudent, asStudent, asVisitor, currentWorld, setUpWorld } from './world';
 import { withDb } from '../integration/stack';
@@ -74,7 +74,11 @@ describe('a denied write is surfaced, never reported as a success', () => {
 
     await asOtherStudent();
 
+    // Completing is confirmed first; the confirm dialog is answered so the
+    // actual write is still the one that reaches (and is refused by) RLS.
     await user.click(screen.getByRole('checkbox', { name: 'Complete DBMS assignment' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Mark this task as complete?' });
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Mark complete' }));
 
     // The database changed nothing.
     const [row] = await withDb(async (db) =>
@@ -92,7 +96,7 @@ describe('a denied write is surfaced, never reported as a success', () => {
     });
 
     // The completed count did not move either.
-    expect(screen.getByText('2 of 6 complete')).toBeInTheDocument();
+    expect(screen.getByText(/2 of 6 complete/)).toBeInTheDocument();
     void studentId;
   });
 });
@@ -123,8 +127,11 @@ describe('a signed-out visitor', () => {
   it('can still read the published Terms, which is the one thing anon may read', async () => {
     renderScreen(<LegalScreen onNavigate={noop} />, { session: null });
     await waitFor(() => {
-      expect(screen.getByText(/Using Orbit/)).toBeInTheDocument();
+      // Rendered as a real heading, not literal "## 1. Using Orbit" text — the
+      // seed's body is genuine Markdown, matching what an admin actually types.
+      expect(screen.getByRole('heading', { name: /1\. Using Orbit/ })).toBeInTheDocument();
     });
+    expect(document.body.textContent).not.toMatch(/#{1,3}\s/);
   });
 
   it('sees a handled error rather than a crash on a screen they cannot read', async () => {

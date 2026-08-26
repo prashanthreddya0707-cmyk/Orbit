@@ -19,6 +19,7 @@ export interface TaskItemProps {
   task: TasksRow;
   nowMinutes?: number;
   onToggle: (id: string) => void;
+  onEdit?: (id: string) => void;
   onReschedule?: (id: string) => void;
   onMoveToTomorrow?: (id: string) => void;
   onDelete?: (id: string) => void;
@@ -32,7 +33,7 @@ const TAG_CHIP: Record<string, 'todo' | 'done' | 'break'> = {
 };
 
 export function TaskItem({
-  task, nowMinutes, onToggle, onReschedule, onMoveToTomorrow, onDelete, onStartFocus,
+  task, nowMinutes, onToggle, onEdit, onReschedule, onMoveToTomorrow, onDelete, onStartFocus,
 }: TaskItemProps) {
   const done = task.status === 'done';
   const scheduled = timeToMinutes(task.scheduled_time);
@@ -87,6 +88,9 @@ export function TaskItem({
               {overdue ? ' · overdue' : ''}
             </span>
           )}
+          {task.duration_minutes !== null && (
+            <span className="caption">~{task.duration_minutes} min</span>
+          )}
           {task.priority === 'High' && !done && <Chip size="sm" status="live" label="High" />}
         </div>
       </div>
@@ -97,6 +101,7 @@ export function TaskItem({
         label={`Actions for ${task.title}`}
         actions={[
           { label: done ? 'Mark as not done' : 'Complete', onSelect: () => onToggle(task.id) },
+          ...(onEdit ? [{ label: 'Edit', onSelect: () => onEdit(task.id) }] : []),
           ...(onStartFocus && !done ? [{ label: 'Start focus session', onSelect: () => onStartFocus(task.id) }] : []),
           ...(onReschedule ? [{ label: 'Reschedule', onSelect: () => onReschedule(task.id) }] : []),
           ...(onMoveToTomorrow ? [{ label: 'Move to tomorrow', onSelect: () => onMoveToTomorrow(task.id) }] : []),

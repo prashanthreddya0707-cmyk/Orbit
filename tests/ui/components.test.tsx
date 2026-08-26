@@ -16,7 +16,8 @@ import { ProgressBar } from '@/components/data/ProgressBar';
 import { ProgressRing } from '@/components/data/ProgressRing';
 import { Sparkline } from '@/components/data/Sparkline';
 import { StatCard } from '@/components/data/StatCard';
-import { Heatmap } from '@/components/data/Heatmap';
+import { StreakTrack } from '@/components/data/StreakTrack';
+import { MarkdownLite } from '@/components/app/MarkdownLite';
 import { NavItem } from '@/components/app/NavItem';
 import { TaskItem } from '@/components/app/TaskItem';
 import { ScheduleRow } from '@/components/app/ScheduleRow';
@@ -306,11 +307,13 @@ describe('StatCard', () => {
   });
 });
 
-describe('Heatmap', () => {
+describe('StreakTrack', () => {
   it('conveys each day status in text as well as colour', () => {
     renderScreen(
-      <Heatmap
-        label="30-day consistency"
+      <StreakTrack
+        label="This week"
+        streak={4}
+        bestStreak={11}
         days={[
           { date: '2026-08-01', status: 'done' },
           { date: '2026-08-02', status: 'missed' },
@@ -323,6 +326,40 @@ describe('Heatmap', () => {
     expect(screen.getByText('2026-08-02: missed')).toBeInTheDocument();
     expect(screen.getByText('2026-08-03: skipped')).toBeInTheDocument();
     expect(screen.getByText('2026-08-04: not scheduled')).toBeInTheDocument();
+  });
+
+  it('shows the current and best streak counts', () => {
+    renderScreen(<StreakTrack label="This week" streak={4} bestStreak={11} days={[]} />);
+    expect(screen.getByText('4')).toBeInTheDocument();
+    expect(screen.getByText('day streak (best 11)')).toBeInTheDocument();
+  });
+});
+
+describe('MarkdownLite', () => {
+  it('renders headings as real headings rather than literal # / ## text', () => {
+    renderScreen(<MarkdownLite text={'# Terms of Service\n\n## 1. Using Orbit\nYou keep ownership of what you write.'} />);
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Terms of Service' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: '1. Using Orbit' })).toBeInTheDocument();
+    expect(screen.getByText('You keep ownership of what you write.')).toBeInTheDocument();
+
+    // The whole point: no literal hash characters left over anywhere.
+    expect(screen.queryByText(/^#/m)).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/#{1,3}\s/);
+  });
+
+  it('renders _emphasis_ and **strong** inline', () => {
+    renderScreen(<MarkdownLite text={'Some _italic_ text and some **bold** text.'} />);
+    const em = screen.getByText('italic');
+    const strong = screen.getByText('bold');
+    expect(em.tagName).toBe('EM');
+    expect(strong.tagName).toBe('STRONG');
+  });
+
+  it('separates blank-line paragraphs and keeps single line breaks within one', () => {
+    renderScreen(<MarkdownLite text={'First paragraph.\n\nSecond paragraph.'} />);
+    expect(screen.getByText('First paragraph.')).toBeInTheDocument();
+    expect(screen.getByText('Second paragraph.')).toBeInTheDocument();
   });
 });
 
@@ -341,7 +378,7 @@ describe('NavItem', () => {
 const task: TasksRow = {
   id: 't1', user_id: 'u1', title: 'DBMS assignment', task_date: '2026-08-18',
   scheduled_time: '11:00:00', tag: 'Career', priority: 'High', status: 'todo',
-  source: 'manual', routine_id: null, completed_at: null,
+  source: 'manual', routine_id: null, duration_minutes: null, completed_at: null,
   created_at: '2026-08-18T00:00:00Z', updated_at: '2026-08-18T00:00:00Z',
 };
 
@@ -403,6 +440,20 @@ describe('TaskItem', () => {
     await open();
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(onDelete).toHaveBeenCalledWith('t1');
+  });
+
+  it('offers Edit only when an onEdit handler is given, and runs it with the task id', async () => {
+    const onEdit = vi.fn();
+    const { user } = renderScreen(<TaskItem task={task} onToggle={() => {}} onEdit={onEdit} />);
+
+    await user.click(screen.getByRole('button', { name: 'Actions for DBMS assignment' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    expect(onEdit).toHaveBeenCalledWith('t1');
+  });
+
+  it('shows the estimated duration when the task has one', () => {
+    renderScreen(<TaskItem task={{ ...task, duration_minutes: 45 }} onToggle={() => {}} />);
+    expect(screen.getByText('~45 min')).toBeInTheDocument();
   });
 });
 

@@ -5,6 +5,7 @@ import { Bell, CheckCheck, Clock, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/core/Button';
 import { Card } from '@/components/core/Card';
 import { Chip } from '@/components/core/Chip';
+import { RescheduleModal } from '@/components/app/RescheduleModal';
 import { SectionHeader } from '@/components/app/SectionHeader';
 import { ScreenStates } from '@/components/states';
 import { useOrbitQuery } from '@/lib/state/use-orbit-query';
@@ -13,6 +14,9 @@ import { useInvalidate } from '@/lib/state/use-orbit-query';
 import { useAction } from '@/lib/state/use-action';
 import { useToast } from '@/lib/state/toast';
 import * as notificationsApi from '@/lib/data/notifications';
+import * as profileApi from '@/lib/data/profile';
+import * as tasksApi from '@/lib/data/tasks';
+import { formatTime } from '@/lib/utils/date';
 import type { NotificationsRow } from '@/lib/types/database';
 
 const TYPE_LABEL: Record<NotificationsRow['type'], string> = {
@@ -37,19 +41,63 @@ export function NotificationsScreen({ onNavigate }: { onNavigate: (path: string)
   const { showToast } = useToast();
   const notifications = useOrbitQuery(qk.notifications(), () => notificationsApi.listNotifications());
   const alerts = useOrbitQuery(qk.parentAlerts(), () => notificationsApi.listParentAlerts());
+  const profile = useOrbitQuery(qk.profile(), () => profileApi.getProfile());
   const invalidate = useInvalidate();
   const act = useAction();
 
   const list = notifications.data ?? [];
   const unread = list.filter((n) => !n.read);
   const pendingAlert = (alerts.data ?? []).find((a) => a.status === 'pending');
+  // Rows keep being written regardless — this only stops the inbox from
+  // surfacing them, the same choice a student makes with `notifications_enabled`
+  // on the Profile screen. Parent Accountability's own escalation card is a
+  // separate, more urgent channel and is not gated by this switch.
+  const notificationsOff = profile.data?.notifications_enabled === false;
+
+  const [rescheduleNotification, setRescheduleNotification] = React.useState<NotificationsRow | null>(null);
+
+  const markRead = (n: NotificationsRow) => act(async () => {
+    await notificationsApi.markRead(n.id);
+    await invalidate(qk.notifications());
+  });
+
+  /**
+   * Mark Done / Reschedule act on `related_entity_id` — the task the
+   * notification names — for `task_missed` notifications only.
+   *
+   * A `routine_missed` notification's `related_entity_id` points at the
+   * routine_instances row the nightly sweep already resolved to `missed`.
+   * `resolve_routine_instance()` treats any non-`pending` instance as already
+   * resolved and returns it unchanged (see the migration's own comment: "missed
+   * … only the nightly sweep sets this") — so a button that called it here would
+   * appear to work while silently doing nothing, exactly the failure mode
+   * `useAction` exists to prevent elsewhere in this app. The real recovery for a
+   * missed routine is today's fresh occurrence, which is what the Routine
+   * Tracker's own actions already operate on — so a missed-routine notification
+   * is read-only here and points there instead.
+   */
+  const markDone = (n: NotificationsRow) => act(async () => {
+    if (n.related_entity_type !== 'task' || !n.related_entity_id) return;
+    await tasksApi.completeTask(n.related_entity_id);
+    await notificationsApi.markRead(n.id);
+    await invalidate(qk.tasks(), qk.wellness(), qk.notifications());
+    showToast('Marked done.');
+  });
+
+  const reschedule = (n: NotificationsRow) => {
+    if (n.related_entity_type !== 'task' || !n.related_entity_id) return;
+    setRescheduleNotification(n);
+  };
+
+  const actionable = (n: NotificationsRow): boolean =>
+    n.type === 'task_missed' && n.related_entity_type === 'task' && n.related_entity_id !== null;
 
   return (
     <ScreenStates
       screen="notifications"
-      loading={notifications.loading}
+      loading={notifications.loading || profile.loading}
       error={notifications.error}
-      isEmpty={list.length === 0}
+      isEmpty={list.length === 0 && !notificationsOff}
       onRetry={notifications.reload}
       onEmptyAction={() => onNavigate('/dashboard')}
       onSuccessAction={() => onNavigate('/dashboard')}
@@ -58,6 +106,19 @@ export function NotificationsScreen({ onNavigate }: { onNavigate: (path: string)
       <div className="stack">
         {pendingAlert && <EscalationCard graceExpiresAt={pendingAlert.grace_expires_at} />}
 
+        {notificationsOff ? (
+          <Card>
+            <SectionHeader title="Inbox" subtitle="Notifications are turned off." />
+            <p className="body muted" style={{ margin: 0 }}>
+              Orbit keeps tracking what's missed or due behind the scenes. Turn notifications back on
+              from your{' '}
+              <Button variant="link" onClick={() => onNavigate('/profile')} style={{ display: 'inline' }}>
+                Profile
+              </Button>{' '}
+              to see them here again.
+            </p>
+          </Card>
+        ) : (
         <Card>
           <SectionHeader
             title="Inbox"
@@ -100,12 +161,29 @@ export function NotificationsScreen({ onNavigate }: { onNavigate: (path: string)
                       {n.escalation_status === 'pending' && <Chip size="sm" status="live" label="Pending" />}
                     </div>
                     <p className="body" style={{ margin: '4px 0 0' }}>{n.body}</p>
+                    {actionable(n) && (
+                      <div className="row row--wrap" style={{ gap: 'var(--space-2)', marginTop: 'var(--space-3)' }}>
+                        <Button size="sm" variant="primary" onClick={() => markDone(n)}>
+                          Mark Done
+                        </Button>
+                        <Button size="sm" variant="secondary" onClick={() => reschedule(n)}>
+                          Reschedule
+                        </Button>
+                      </div>
+                    )}
+                    {n.type === 'routine_missed' && (
+                      <div style={{ marginTop: 'var(--space-3)' }}>
+                        <Button size="sm" variant="link" onClick={() => onNavigate('/routines')}>
+                          Open the Routine Tracker
+                        </Button>
+                      </div>
+                    )}
                   </div>
                   {!n.read && (
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => notificationsApi.markRead(n.id)}
+                      onClick={() => markRead(n)}
                     >
                       Mark read
                     </Button>
@@ -115,7 +193,21 @@ export function NotificationsScreen({ onNavigate }: { onNavigate: (path: string)
             ))}
           </ul>
         </Card>
+        )}
       </div>
+
+      <RescheduleModal
+        target={rescheduleNotification ? { id: rescheduleNotification.id, label: rescheduleNotification.title } : null}
+        onClose={() => setRescheduleNotification(null)}
+        onRescheduled={(time) => act(async () => {
+          const n = rescheduleNotification!;
+          setRescheduleNotification(null);
+          await tasksApi.rescheduleTask(n.related_entity_id!, `${time}:00`);
+          await notificationsApi.markRead(n.id);
+          await invalidate(qk.tasks(), qk.wellness(), qk.notifications());
+          showToast(`Rescheduled to ${formatTime(`${time}:00`)}.`);
+        })}
+      />
     </ScreenStates>
   );
 }

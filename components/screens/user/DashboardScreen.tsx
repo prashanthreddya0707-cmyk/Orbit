@@ -5,7 +5,9 @@ import { ArrowRight, Clock, ListChecks, Target } from 'lucide-react';
 import { Button } from '@/components/core/Button';
 import { Card } from '@/components/core/Card';
 import { BuddyPanel } from '@/components/app/BuddyPanel';
+import { ScheduleRow } from '@/components/app/ScheduleRow';
 import { SectionHeader } from '@/components/app/SectionHeader';
+import { ProgressBar } from '@/components/data/ProgressBar';
 import { ProgressRing } from '@/components/data/ProgressRing';
 import { StatCard } from '@/components/data/StatCard';
 import { ScreenStates } from '@/components/states';
@@ -132,6 +134,34 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (path: string) => 
           </Card>
         </div>
 
+        <Card>
+          <SectionHeader
+            title="Schedule"
+            subtitle="Today's tasks, in the order they'll happen."
+            action={
+              <Button variant="link" onClick={() => onNavigate('/planner')} iconRight={<ArrowRight size={16} />}>
+                Open the Planner
+              </Button>
+            }
+          />
+          {list.length === 0 ? (
+            <p className="body muted" style={{ margin: 0 }}>Nothing on the plan for today yet.</p>
+          ) : (
+            <div>
+              {list.map((task) => (
+                <ScheduleRow
+                  key={task.id}
+                  time={task.scheduled_time ? formatTime(task.scheduled_time) : 'Any time'}
+                  title={task.title}
+                  meta={[task.tag, `${task.priority} priority`].filter(Boolean).join(' · ')}
+                  status={task.status === 'done' ? 'done' : 'todo'}
+                />
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <SectionHeader title="Daily Stats" subtitle="How today is going, at a glance." />
         <div className="grid grid--3">
           <StatCard
             label="Today's outlook"
@@ -152,6 +182,33 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (path: string) => 
             visual={<img src="/assets/icon-streak-flame.png" alt="" width={52} height={52} />}
           />
         </div>
+
+        <Card>
+          <SectionHeader title="Progress" subtitle="Today's completion, task by task and metric by metric." />
+          <div className="stack" style={{ gap: 'var(--space-4)' }}>
+            <div>
+              <div className="row row--between" style={{ marginBottom: 'var(--space-2)' }}>
+                <span className="body">Tasks completed</span>
+                <span className="caption">{list.length - open.length} of {list.length}</span>
+              </div>
+              <ProgressBar
+                value={list.length ? ((list.length - open.length) / list.length) * 100 : 0}
+                label="Tasks completed today"
+              />
+            </div>
+            <div>
+              <div className="row row--between" style={{ marginBottom: 'var(--space-2)' }}>
+                <span className="body">Wellness score</span>
+                <span className="caption">{score.data ?? 0} of 100</span>
+              </div>
+              <ProgressBar
+                value={score.data ?? 0}
+                color="var(--data-exercise)"
+                label="Wellness score today"
+              />
+            </div>
+          </div>
+        </Card>
 
         <Card>
           <SectionHeader title="Your one thing today" subtitle="The single change worth making." />
@@ -240,7 +297,7 @@ export function computeOutlook(open: TasksRow[]): {
   peakWindow: string;
   advice: string;
 } {
-  const estimatedMinutes = open.length * 30;
+  const estimatedMinutes = open.reduce((sum, t) => sum + (t.duration_minutes ?? 30), 0);
   const hours = Math.floor(estimatedMinutes / 60);
   const minutes = estimatedMinutes % 60;
   const estimatedLabel =

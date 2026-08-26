@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Search, ShieldOff } from 'lucide-react';
+import { ShieldAlert, Search, ShieldOff } from 'lucide-react';
 import { Button } from '@/components/core/Button';
 import { Card } from '@/components/core/Card';
 import { Chip } from '@/components/core/Chip';
@@ -34,13 +34,15 @@ const STATUS_CHIP: Record<AdminUserStatus, 'done' | 'live' | 'planned' | 'break'
 export function AdminUsersScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { showToast } = useToast();
   const [query, setQuery] = React.useState('');
+  const [abuseOnly, setAbuseOnly] = React.useState(false);
   const users = useOrbitQuery(qk.adminUsers(query), () => adminApi.searchUsers(query));
   const act = useAction();
   const invalidate = useInvalidate();
   const [selected, setSelected] = React.useState<AdminUserRow | null>(null);
   const [confirmBlock, setConfirmBlock] = React.useState<AdminUserRow | null>(null);
 
-  const list = users.data ?? [];
+  const all = users.data ?? [];
+  const list = abuseOnly ? all.filter((u) => u.open_reports > 0) : all;
 
   return (
     <>
@@ -50,16 +52,19 @@ export function AdminUsersScreen({ onNavigate }: { onNavigate: (path: string) =>
       error={users.error}
       isEmpty={list.length === 0}
       onRetry={users.reload}
-      onEmptyAction={() => setQuery('')}
+      onEmptyAction={() => { setQuery(''); setAbuseOnly(false); }}
       onSuccessAction={() => onNavigate('/admin/users')}
       loadingLabel="Loading the user directory"
     >
       <Card>
-        <SectionHeader title="Users" subtitle={`${list.length} shown`} />
+        <SectionHeader
+          title="Users"
+          subtitle={abuseOnly ? `${list.length} with open reports` : `${list.length} shown`}
+        />
 
-        <div className="row" style={{ gap: 'var(--space-2)', marginBottom: 'var(--space-4)' }}>
+        <div className="row row--wrap" style={{ gap: 'var(--space-2)', marginBottom: 'var(--space-4)' }}>
           <label htmlFor="user-search" className="sr-only">Search users by name or email</label>
-          <div className="row" style={{ flex: 1, position: 'relative' }}>
+          <div className="row" style={{ flex: 1, minWidth: 200, position: 'relative' }}>
             <Search
               size={16}
               aria-hidden="true"
@@ -75,6 +80,14 @@ export function AdminUsersScreen({ onNavigate }: { onNavigate: (path: string) =>
             />
           </div>
           {query && <Button variant="secondary" onClick={() => setQuery('')}>Clear</Button>}
+          <Button
+            variant={abuseOnly ? 'primary' : 'secondary'}
+            iconLeft={<ShieldAlert size={16} />}
+            aria-pressed={abuseOnly}
+            onClick={() => setAbuseOnly((v) => !v)}
+          >
+            Abuse Reports
+          </Button>
         </div>
 
         <div className="table__wrap">

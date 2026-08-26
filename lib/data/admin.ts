@@ -307,6 +307,33 @@ export async function listActivity(limit = 20): Promise<ActivityEventsRow[]> {
 }
 
 /**
+ * The same four buckets Real-Time Data groups its feed into (§ AdminRealtimeScreen),
+ * reused here so "where interactions happen" and "most-used features" read the
+ * platform the same way the live feed does rather than inventing a second
+ * taxonomy. Counted over whatever sample of `activity_events` the caller
+ * fetched — recent history, not an all-time total.
+ */
+export interface ActivityCategoryCount {
+  id: string;
+  label: string;
+  count: number;
+}
+
+const ACTIVITY_CATEGORIES: { id: string; label: string; types: string[] }[] = [
+  { id: 'tasks', label: 'Planner (tasks)', types: ['task_completed'] },
+  { id: 'routines', label: 'Routines', types: ['routine_created', 'routine_missed'] },
+  { id: 'telegram', label: 'Telegram', types: ['telegram_command', 'telegram_brief_pushed'] },
+  { id: 'ai', label: 'AI Review & Buddy', types: ['ai_review_generated'] },
+  { id: 'account', label: 'Sign-ups & sessions', types: ['signup', 'session_started'] },
+];
+
+export function categorizeActivity(events: { event_type: string }[]): ActivityCategoryCount[] {
+  return ACTIVITY_CATEGORIES
+    .map((c) => ({ id: c.id, label: c.label, count: events.filter((e) => c.types.includes(e.event_type)).length }))
+    .sort((a, b) => b.count - a.count);
+}
+
+/**
  * Live INSERTs on `activity_events`, which Phase 1 added to the
  * `supabase_realtime` publication.
  *

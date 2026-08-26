@@ -88,6 +88,18 @@ export const taskSchema = z.object({
   scheduled_time: timeString.nullable().or(z.literal('')),
   tag: z.enum(TaskTagValues).nullable(),
   priority: z.enum(TaskPriorityValues),
+  // Optional: a quick task ("call mom") does not always have a meaningful
+  // estimate, so an empty string or omission is valid and means "no estimate"
+  // rather than a validation failure.
+  duration_minutes: z.preprocess(
+    (v) => (v === '' || v === null || v === undefined ? null : Number(v)),
+    z
+      .number()
+      .int('Use whole minutes.')
+      .positive('Duration must be greater than zero.')
+      .max(1440, 'A task cannot take longer than a day.')
+      .nullable(),
+  ),
 });
 export type TaskInput = z.infer<typeof taskSchema>;
 
