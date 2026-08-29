@@ -1,0 +1,20 @@
+# ---------------------------------------------------------------------------
+# Orbit — Netlify build configuration
+# ---------------------------------------------------------------------------
+# Netlify's secrets scanner flags any configured environment variable whose
+# value it finds anywhere in the build output or repo, with no way to tell it
+# apart from an actual secret. NEXT_PUBLIC_SUPABASE_URL and
+# NEXT_PUBLIC_SUPABASE_ANON_KEY are not secrets — Next.js inlines them into
+# the client bundle by design, and they are meant to reach the browser; RLS is
+# what actually protects the data, not keeping this URL/key hidden (see
+# .env.example and docs/PHASE4_REPORT.md §5, "Only NEXT_PUBLIC_SUPABASE_URL /
+# _ANON_KEY reach the browser — PASS"). Omitting exactly these two keys from
+# the scan is the documented Netlify fix for this false positive:
+# https://ntl.fyi/configure-secrets-scanning
+#
+# SUPABASE_SERVICE_ROLE_KEY is deliberately NOT listed here. That one bypasses
+# RLS entirely and must never appear in build output — if the scanner ever
+# flags it, that is a real leak to fix, not a false positive to silence.
+# ---------------------------------------------------------------------------
+[build.environment]
+  SECRETS_SCAN_OMIT_KEYS = "NEXT_PUBLIC_SUPABASE_URL,NEXT_PUBLIC_SUPABASE_ANON_KEY"
