@@ -254,53 +254,9 @@ describe('ai-buddy-chat', () => {
   });
 });
 
-describe('send-parent-alert', () => {
-  beforeEach(async () => {
-    // No SMS_PROVIDER_* — the unconfigured case Phase 1 documented.
-    running = await startFunction('send-parent-alert', { ORBIT_CRON_SECRET: CRON_SECRET });
-  });
-
-  it('validates the body before anything else, so a bare POST is a 400', async () => {
-    // parseBody runs ahead of the auth check. That ordering is deliberate and
-    // leaks nothing: the response says the body is wrong, not whether the
-    // caller would have been allowed.
-    expect((await invoke({})).status).toBe(400);
-  });
-
-  it('is not publicly callable', async () => {
-    const { status, body } = await invoke({ alert_id: await pendingAlertId() });
-    expect(status).toBe(401);
-    expect(body).toMatchObject({ error: { code: 'unauthenticated' } });
-  });
-
-  it('rejects a wrong cron secret', async () => {
-    const { status } = await invoke(
-      { alert_id: await pendingAlertId() }, { 'x-orbit-cron-secret': 'wrong' },
-    );
-    expect(status).toBe(401);
-  });
-
-  it('records "sms provider not configured" rather than reporting a send — the expected result', async () => {
-    const alertId = await pendingAlertId();
-    const { status, body } = await invoke(
-      { alert_id: alertId }, { 'x-orbit-cron-secret': CRON_SECRET },
-    );
-
-    // 502 and not 200: the failure is downstream of Orbit, and the status is
-    // what tells the escalation sweep to retry rather than move on.
-    expect(status).toBe(502);
-    expect(body).toMatchObject({ error: { code: 'provider_failed' } });
-
-    const [alert] = await withDb(async (db) =>
-      (await db.query(
-        'select status, failure_reason from public.parent_alerts where id = $1;', [alertId],
-      )).rows);
-
-    // The alert must never be marked sent when nothing was sent.
-    expect(alert.status).toBe('failed');
-    expect(String(alert.failure_reason)).toMatch(/sms provider is not configured/i);
-  });
-});
+// Parent Accountability escalation is exercised in tests/db/business-logic.test.ts
+// (process_parent_alerts) — there is no send-parent-alert Edge Function to test
+// here any more; delivery is in-app only.
 
 describe('push-telegram-brief', () => {
   beforeEach(async () => {
@@ -412,15 +368,6 @@ async function chatCount(): Promise<number> {
       [world.reviewIds.daily],
     )).rows);
   return Number(row.n);
-}
-
-async function pendingAlertId(): Promise<string> {
-  const [row] = await withDb(async (db) =>
-    (await db.query(
-      `select id from public.parent_alerts where user_id = $1 and status = 'pending' limit 1;`,
-      [world.studentId],
-    )).rows);
-  return String(row.id);
 }
 
 async function profileExists(id: string): Promise<boolean> {

@@ -16,13 +16,12 @@ import { useAction } from '@/lib/state/use-action';
 import { useToast } from '@/lib/state/toast';
 import * as profileApi from '@/lib/data/profile';
 import {
-  fieldErrors, parentAccountabilitySchema, profileSchema, PARENT_CONTACT_REQUIRED_COPY,
+  fieldErrors, parentAccountabilitySchema, profileSchema,
 } from '@/lib/schemas';
 import {
   ParentGracePeriodValues, ParentPriorityThresholdValues,
   type ParentGracePeriod, type ParentPriorityThreshold,
 } from '@/lib/types/database';
-import { COUNTRY_CODES, joinPhone, splitPhone } from '@/lib/utils/phone';
 
 const THRESHOLD_LABEL: Record<ParentPriorityThreshold, string> = {
   high_only: 'High only',
@@ -40,10 +39,9 @@ const GRACE_LABEL: Record<ParentGracePeriod, string> = {
 /**
  * Profile — account settings, avatar, goals, and Parent Accountability.
  *
- * The Parent Accountability toggle is genuinely gated: it stays disabled until
- * both a name and a phone number are present, because the database has a CHECK
- * constraint that refuses `enabled = true` without them. Letting the toggle
- * flip and failing at save time would just move the error later.
+ * Parent Accountability delivers entirely in-app (see
+ * 20260829090000_parent_accountability_in_app_only.sql) — there is no contact
+ * to collect, so the toggle flips freely.
  */
 export function ProfileScreen({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { showToast } = useToast();
@@ -275,25 +273,16 @@ function NotificationSettingsCard({
 export function ParentAccountabilityCard({
   initial, onSaved,
 }: {
-  initial: { enabled: boolean; parent_name: string | null; parent_phone: string | null;
+  initial: { enabled: boolean;
     priority_threshold: ParentPriorityThreshold; grace_period: ParentGracePeriod; daily_alert_cap: number } | null | undefined;
   onSaved: (enabled: boolean) => void | Promise<void>;
 }) {
   const [values, setValues] = React.useState({
     enabled: initial?.enabled ?? false,
-    parent_name: initial?.parent_name ?? '',
-    parent_phone: initial?.parent_phone ?? '',
     priority_threshold: (initial?.priority_threshold ?? 'high_only') as ParentPriorityThreshold,
     grace_period: (initial?.grace_period ?? '60_min') as ParentGracePeriod,
     daily_alert_cap: initial?.daily_alert_cap ?? 1,
   });
-  // Held separately from `values.parent_phone` rather than re-derived from it
-  // on every render: the phone string is the only place a country code would
-  // otherwise live, so clearing the number to retype it (a normal thing to do)
-  // would blank the string and silently snap the code back to the default.
-  const [phoneCountryCode, setPhoneCountryCode] = React.useState(
-    () => splitPhone(initial?.parent_phone ?? null).countryCode,
-  );
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [saving, setSaving] = React.useState(false);
 
@@ -301,16 +290,11 @@ export function ParentAccountabilityCard({
     if (!initial) return;
     setValues({
       enabled: initial.enabled,
-      parent_name: initial.parent_name ?? '',
-      parent_phone: initial.parent_phone ?? '',
       priority_threshold: initial.priority_threshold,
       grace_period: initial.grace_period,
       daily_alert_cap: initial.daily_alert_cap,
     });
-    setPhoneCountryCode(splitPhone(initial.parent_phone).countryCode);
   }, [initial]);
-
-  const contactComplete = Boolean(values.parent_name.trim() && values.parent_phone.trim());
 
   const save = async (next = values) => {
     const parsed = parentAccountabilitySchema.safeParse(next);
@@ -323,8 +307,6 @@ export function ParentAccountabilityCard({
     try {
       await profileApi.updateParentSettings({
         enabled: parsed.data.enabled,
-        parent_name: parsed.data.parent_name || null,
-        parent_phone: parsed.data.parent_phone || null,
         priority_threshold: parsed.data.priority_threshold,
         grace_period: parsed.data.grace_period,
         daily_alert_cap: parsed.data.daily_alert_cap,
@@ -338,15 +320,6 @@ export function ParentAccountabilityCard({
   };
 
   const toggle = (next: boolean) => {
-    if (next && !contactComplete) {
-      // Refuse the flip and say why, rather than enabling something the
-      // database will reject.
-      setErrors({
-        parent_name: values.parent_name.trim() ? '' : PARENT_CONTACT_REQUIRED_COPY,
-        parent_phone: values.parent_phone.trim() ? '' : PARENT_CONTACT_REQUIRED_COPY,
-      });
-      return;
-    }
     const updated = { ...values, enabled: next };
     setValues(updated);
     void save(updated);
@@ -356,64 +329,25 @@ export function ParentAccountabilityCard({
     <Card>
       <SectionHeader
         title="Parent Accountability"
-        subtitle="One-way alerts to a parent or guardian when a flagged task passes its grace period."
+        subtitle="A harder-to-ignore in-app escalation when a flagged task passes its grace period."
         action={
           <Toggle
             checked={values.enabled}
             onChange={toggle}
             label="Enable Parent Accountability"
-            disabled={!contactComplete && !values.enabled}
             describedBy="pa-gate-hint"
           />
         }
       />
 
       <p className="caption" id="pa-gate-hint" style={{ marginBottom: 'var(--space-4)' }}>
-        {contactComplete
-          ? 'Your parent or guardian never signs in and only ever receives a message.'
-          : PARENT_CONTACT_REQUIRED_COPY}
+        Nothing leaves the app — the escalation shows up in your own Notifications inbox, flagged
+        until you complete or reschedule the task.
       </p>
 
       {errors._form && <p className="field__error" role="alert">{errors._form}</p>}
 
       <div className="stack" style={{ gap: 'var(--space-4)' }}>
-        <div className="grid grid--2">
-          <Field label="Parent or guardian name" error={errors.parent_name || undefined}>
-            {(p) => <input {...p} className="input" value={values.parent_name}
-              onChange={(e) => setValues((v) => ({ ...v, parent_name: e.target.value }))} />}
-          </Field>
-          <Field label="Their phone number" error={errors.parent_phone || undefined}>
-            {(p) => {
-              const { localNumber } = splitPhone(values.parent_phone);
-              return (
-                <div className="row" style={{ gap: 'var(--space-2)' }}>
-                  <label className="sr-only" htmlFor="parent-phone-country">Country code</label>
-                  <select
-                    id="parent-phone-country"
-                    className="select"
-                    style={{ width: 148, flexShrink: 0 }}
-                    value={phoneCountryCode}
-                    onChange={(e) => {
-                      setPhoneCountryCode(e.target.value);
-                      setValues((v) => ({ ...v, parent_phone: joinPhone(e.target.value, splitPhone(v.parent_phone).localNumber) }));
-                    }}
-                  >
-                    {COUNTRY_CODES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
-                  </select>
-                  <input
-                    {...p}
-                    className="input"
-                    type="tel"
-                    style={{ flex: 1 }}
-                    value={localNumber}
-                    onChange={(e) => setValues((v) => ({ ...v, parent_phone: joinPhone(phoneCountryCode, e.target.value) }))}
-                  />
-                </div>
-              );
-            }}
-          </Field>
-        </div>
-
         <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
           <legend className="field__label" style={{ marginBottom: 'var(--space-2)' }}>
             Which tasks can trigger an alert

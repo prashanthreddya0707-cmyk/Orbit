@@ -184,8 +184,6 @@ export interface NotificationsRow {
 export interface ParentAccountabilitySettingsRow {
   user_id: string;
   enabled: boolean;
-  parent_name: string | null;
-  parent_phone: string | null;
   priority_threshold: ParentPriorityThreshold;
   grace_period: ParentGracePeriod;
   daily_alert_cap: number;

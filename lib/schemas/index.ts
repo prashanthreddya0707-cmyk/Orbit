@@ -76,8 +76,6 @@ export type SetupRoutineInput = z.infer<typeof setupRoutineSchema>;
 export const setupGoalsSchema = z.object({
   short_term: requiredText('Short-term goal', 300),
   long_term: requiredText('Long-term goal', 300),
-  parent_name: z.string().trim().max(120).optional().or(z.literal('')),
-  parent_phone: z.string().trim().max(40).optional().or(z.literal('')),
 });
 export type SetupGoalsInput = z.infer<typeof setupGoalsSchema>;
 
@@ -183,38 +181,20 @@ export type GoalInput = z.infer<typeof goalSchema>;
  * The conditional rule is the important one: the database refuses
  * `enabled = true` without both a name and a phone, so the form must too. The
  * error is attached to both fields so each one shows its own inline message.
+ *
+ * Delivery is in-app only (see 20260829090000_parent_accountability_in_app_only.sql),
+ * so there is no contact to collect and nothing to require before enabling.
  */
-export const PARENT_CONTACT_REQUIRED_COPY =
-  'Add your parent or guardian’s name and phone number before turning this on.';
-
-export const parentAccountabilitySchema = z
-  .object({
-    enabled: z.boolean(),
-    parent_name: z.string().trim().max(120).nullable().or(z.literal('')),
-    parent_phone: z
-      .string()
-      .trim()
-      .max(40)
-      .nullable()
-      .or(z.literal(''))
-      .refine((v) => !v || /^[+\d][\d\s-]{6,}$/.test(v), 'Enter a valid phone number.'),
-    priority_threshold: z.enum(ParentPriorityThresholdValues),
-    grace_period: z.enum(ParentGracePeriodValues),
-    daily_alert_cap: z
-      .number()
-      .int()
-      .min(1, 'The cap must be between 1 and 3.')
-      .max(3, 'The cap must be between 1 and 3.'),
-  })
-  .superRefine((v, ctx) => {
-    if (!v.enabled) return;
-    if (!v.parent_name || !v.parent_name.trim()) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['parent_name'], message: PARENT_CONTACT_REQUIRED_COPY });
-    }
-    if (!v.parent_phone || !v.parent_phone.trim()) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['parent_phone'], message: PARENT_CONTACT_REQUIRED_COPY });
-    }
-  });
+export const parentAccountabilitySchema = z.object({
+  enabled: z.boolean(),
+  priority_threshold: z.enum(ParentPriorityThresholdValues),
+  grace_period: z.enum(ParentGracePeriodValues),
+  daily_alert_cap: z
+    .number()
+    .int()
+    .min(1, 'The cap must be between 1 and 3.')
+    .max(3, 'The cap must be between 1 and 3.'),
+});
 export type ParentAccountabilityInput = z.infer<typeof parentAccountabilitySchema>;
 
 // --- admin -----------------------------------------------------------------

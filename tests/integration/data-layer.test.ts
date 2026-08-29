@@ -360,18 +360,12 @@ describe('profile', () => {
     expect(await profileApi.listGoals()).toHaveLength(2);
   });
 
-  it('refuses to enable Parent Accountability without a name and phone', async () => {
-    await expect(profileApi.updateParentSettings({
-      enabled: true, parent_name: '', parent_phone: '',
+  it('enables Parent Accountability with no contact info required — delivery is in-app only', async () => {
+    const updated = await profileApi.updateParentSettings({
+      enabled: true,
       priority_threshold: 'high_only', grace_period: '30_min', daily_alert_cap: 3,
-    })).rejects.toThrow(/name and phone number/i);
-  });
-
-  it('the same rule is enforced by a CHECK constraint, not only by the client', async () => {
-    const { error } = await student.from('parent_accountability_settings')
-      .update({ enabled: true, parent_name: null, parent_phone: null })
-      .eq('user_id', world.studentId).select();
-    expect(error?.code).toBe('23514');
+    });
+    expect(updated.enabled).toBe(true);
   });
 });
 

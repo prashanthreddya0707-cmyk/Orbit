@@ -143,10 +143,11 @@ export async function deleteGoal(id: string): Promise<void> {
 }
 
 // --- parent accountability -------------------------------------------------
+// Delivery is in-app only: the escalation lands in the student's own
+// Notifications inbox, so there is no contact to collect and nothing to
+// validate before turning the feature on.
 export interface ParentSettingsInput {
   enabled: boolean;
-  parent_name: string | null;
-  parent_phone: string | null;
   priority_threshold: ParentPriorityThreshold;
   grace_period: ParentGracePeriod;
   daily_alert_cap: number;
@@ -162,15 +163,6 @@ export async function getParentSettings(): Promise<ParentAccountabilitySettingsR
 export async function updateParentSettings(
   input: ParentSettingsInput,
 ): Promise<ParentAccountabilitySettingsRow> {
-  // The database has a CHECK constraint that refuses enabled = true without a
-  // name and phone. Rejecting it here too means the user gets the sentence that
-  // explains what to do rather than a constraint name from Postgres — the
-  // constraint is still the actual authority, and the integration suite proves
-  // it fires when this check is bypassed.
-  if (input.enabled && (!input.parent_name?.trim() || !input.parent_phone?.trim())) {
-    throw new DataError('Add your parent or guardian’s name and phone number before turning this on.');
-  }
-
   return unwrap<ParentAccountabilitySettingsRow>(
     await supabase()
       .from('parent_accountability_settings')

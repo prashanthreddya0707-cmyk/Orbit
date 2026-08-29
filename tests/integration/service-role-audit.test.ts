@@ -72,9 +72,10 @@ const JWT_LESS_CALLERS: Record<string, string> = {
   check_goal_deadlines:       'pg_cron orbit_goal_deadlines',
   check_wellness_gaps:        'pg_cron orbit_wellness_gaps',
   process_parent_alerts:      'pg_cron orbit_parent_alert_scan',
-  // Edge Functions, via the service-role client
-  mark_parent_alert_sent:     'send-parent-alert',
-  mark_parent_alert_failed:   'send-parent-alert',
+  // Called from process_parent_alerts() itself now that delivery is in-app
+  // only (mark_parent_alert_failed remains available as a manual override).
+  mark_parent_alert_sent:     'pg_cron orbit_parent_alert_scan (process_parent_alerts)',
+  mark_parent_alert_failed:   'pg_cron orbit_parent_alert_scan (process_parent_alerts)',
   wellness_score:             'push-telegram-brief and telegram-webhook',
   decrypt_api_key:            '_shared/ai.ts',
   log_wellness:               'telegram-webhook /wellness',

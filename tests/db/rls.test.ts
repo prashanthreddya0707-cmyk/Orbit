@@ -171,9 +171,9 @@ describe('parent_alerts — readable by the owner, never writable by them', () =
 
   beforeAll(async () => {
     await db().query(
-      `insert into public.parent_accountability_settings (user_id, enabled, parent_name, parent_phone)
-       values ($1, true, 'Parent', '+15550000')
-       on conflict (user_id) do update set enabled = true, parent_name = 'Parent', parent_phone = '+15550000'`,
+      `insert into public.parent_accountability_settings (user_id, enabled)
+       values ($1, true)
+       on conflict (user_id) do update set enabled = true`,
       [OWNER],
     );
     const { rows } = await db().query(

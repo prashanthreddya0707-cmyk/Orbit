@@ -15,7 +15,6 @@ import { NotificationsScreen } from '@/components/screens/user/NotificationsScre
 import { withDb } from '../integration/stack';
 import { asAdmin, asStudent, currentWorld, setUpWorld } from './world';
 import { ADMIN_PASSWORD } from '../integration/seed';
-import { PARENT_CONTACT_REQUIRED_COPY } from '@/lib/schemas';
 import type { TasksRow } from '@/lib/types/database';
 
 // §8.4 — the interactions and flows the brief calls out by name, now driven
@@ -347,65 +346,57 @@ describe('Admin login lockout', () => {
   });
 });
 
-describe('Parent Accountability gating', () => {
-  it('refuses to enable without a phone number and shows the exact copy', async () => {
-    const { user } = renderScreen(<ProfileScreen onNavigate={noop} />);
+describe('Parent Accountability — in-app only, no contact required', () => {
+  it('has no phone or name field at all', async () => {
+    renderScreen(<ProfileScreen onNavigate={noop} />);
     await screen.findByText('Parent Accountability');
 
-    // Clear the seeded phone so the gate applies.
-    const phone = screen.getByLabelText('Their phone number');
-    await user.clear(phone);
-
-    const toggle = screen.getByRole('switch', { name: 'Enable Parent Accountability' });
-    // The seeded settings have it on; turn it off first, then try to turn it back on.
-    if (toggle.getAttribute('aria-checked') === 'true') {
-      await user.click(toggle);
-    }
-    await waitFor(() => expect(toggle).not.toBeChecked());
-
-    await user.click(toggle);
-
-    expect(await screen.findAllByText(PARENT_CONTACT_REQUIRED_COPY)).not.toHaveLength(0);
-    expect(toggle).not.toBeChecked();
+    expect(screen.queryByLabelText('Their phone number')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/parent or guardian name/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Country code')).not.toBeInTheDocument();
   });
 
-  it('allows enabling once both name and phone are present', async () => {
+  it('flips on and off freely, with no gate to satisfy first', async () => {
     const { user } = renderScreen(<ProfileScreen onNavigate={noop} />);
     await screen.findByText('Parent Accountability');
 
     const toggle = screen.getByRole('switch', { name: 'Enable Parent Accountability' });
-    if (toggle.getAttribute('aria-checked') === 'true') {
-      await user.click(toggle);
-      await waitFor(() => expect(toggle).not.toBeChecked());
-    }
+    const wasChecked = toggle.getAttribute('aria-checked') === 'true';
 
-    // Name and phone are already seeded, so re-enabling is allowed.
     await user.click(toggle);
-    await waitFor(() => expect(toggle).toBeChecked());
+    await waitFor(() => {
+      expect(toggle.getAttribute('aria-checked')).toBe(String(!wasChecked));
+    });
+
+    await waitFor(async () => {
+      const [row] = await withDb(async (db) =>
+        (await db.query(
+          'select enabled from public.parent_accountability_settings where user_id = $1',
+          [currentWorld().studentId],
+        )).rows);
+      expect(row?.enabled).toBe(!wasChecked);
+    });
   });
 
-  it('splits the seeded phone into a country code and a local number, and rejoins them on edit', async () => {
+  it('saves the escalation threshold, grace period and daily cap', async () => {
     const { user } = renderScreen(<ProfileScreen onNavigate={noop} />);
     await screen.findByText('Parent Accountability');
 
-    // Seeded as +919876543210.
-    expect(screen.getByLabelText('Country code')).toHaveValue('+91');
-    expect(screen.getByLabelText('Their phone number')).toHaveValue('9876543210');
-
-    await user.selectOptions(screen.getByLabelText('Country code'), '+1');
-    const phone = screen.getByLabelText('Their phone number');
-    await user.clear(phone);
-    await user.type(phone, '5551234567');
-
+    await user.click(screen.getByRole('button', { name: 'Any task' }));
+    await user.click(screen.getByRole('button', { name: '2 hrs' }));
+    await user.click(screen.getByRole('button', { name: '3 alerts/day' }));
     await user.click(screen.getByRole('button', { name: 'Save accountability settings' }));
 
     await waitFor(async () => {
       const [row] = await withDb(async (db) =>
         (await db.query(
-          'select parent_phone from public.parent_accountability_settings where user_id = $1',
+          `select priority_threshold, grace_period, daily_alert_cap
+           from public.parent_accountability_settings where user_id = $1`,
           [currentWorld().studentId],
         )).rows);
-      expect(row?.parent_phone).toBe('+15551234567');
+      expect(row?.priority_threshold).toBe('any_task');
+      expect(row?.grace_period).toBe('2_hours');
+      expect(row?.daily_alert_cap).toBe(3);
     });
   });
 });

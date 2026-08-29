@@ -134,19 +134,11 @@ describe('constraints reject invalid state at the database', () => {
     expect(err.code).toBe('23514');
   });
 
-  // The database-level gate §3.12 requires, so the feature cannot be enabled
-  // without somebody to actually notify.
-  it('refuses to enable parent accountability without a contact', async () => {
-    const err = await expectDenied(db().query(
-      `insert into public.parent_accountability_settings (user_id, enabled) values ($1, true)`, [USER]));
-    expect(err.code).toBe('23514');
-  });
-
   it('refuses a daily alert cap outside 1..3', async () => {
     const err = await expectDenied(db().query(
       `insert into public.parent_accountability_settings
-         (user_id, enabled, parent_name, parent_phone, daily_alert_cap)
-       values ($1, true, 'P', '+1', 4)`, [USER]));
+         (user_id, enabled, daily_alert_cap)
+       values ($1, true, 4)`, [USER]));
     expect(err.code).toBe('23514');
   });
 

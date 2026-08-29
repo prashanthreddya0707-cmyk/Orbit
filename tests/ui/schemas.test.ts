@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   adminLoginSchema, apiKeySchema, fieldErrors, goalSchema, legalDocumentSchema, loginSchema,
-  parentAccountabilitySchema, PARENT_CONTACT_REQUIRED_COPY, profileSchema, routineBuilderSchema,
+  parentAccountabilitySchema, profileSchema, routineBuilderSchema,
   routineSchema, setupCollegeSchema, setupGoalsSchema, setupRoutineSchema, signUpSchema,
   slashCommandSchema, taskSchema, wellnessGoalsSchema, wellnessLogSchema,
 } from '@/lib/schemas';
@@ -242,45 +242,25 @@ describe('profileSchema and goalSchema', () => {
   });
 });
 
-describe('parentAccountabilitySchema — the conditional gate', () => {
+describe('parentAccountabilitySchema — in-app delivery, no contact required', () => {
   const base = {
-    enabled: false, parent_name: '', parent_phone: '',
+    enabled: false,
     priority_threshold: 'high_only' as const, grace_period: '60_min' as const, daily_alert_cap: 1,
   };
 
-  it('allows the feature to stay off with no contact at all', () => {
+  it('allows the feature to stay off', () => {
     expect(parentAccountabilitySchema.safeParse(base).success).toBe(true);
   });
 
-  // Both directions of the rule, as §8.4 requires.
-  it('allows enabling when both name and phone are present', () => {
-    expect(parentAccountabilitySchema.safeParse({
-      ...base, enabled: true, parent_name: 'Sudha Rao', parent_phone: '+91 98450 21174',
-    }).success).toBe(true);
+  // Delivery is in-app only, so there is no contact to require in either
+  // direction — enabling needs nothing beyond a valid threshold/grace/cap.
+  it('allows enabling with no contact fields at all', () => {
+    expect(parentAccountabilitySchema.safeParse({ ...base, enabled: true }).success).toBe(true);
   });
 
-  it('blocks enabling with a missing name, using the exact handoff copy', () => {
-    const r = parentAccountabilitySchema.safeParse({
-      ...base, enabled: true, parent_name: '', parent_phone: '+91 98450 21174',
-    });
-    expect(errorFor(r, 'parent_name')).toBe(PARENT_CONTACT_REQUIRED_COPY);
-  });
-
-  it('blocks enabling with a missing phone, using the exact handoff copy', () => {
-    const r = parentAccountabilitySchema.safeParse({
-      ...base, enabled: true, parent_name: 'Sudha Rao', parent_phone: '',
-    });
-    expect(errorFor(r, 'parent_phone')).toBe(PARENT_CONTACT_REQUIRED_COPY);
-  });
-
-  it('blocks enabling when both are missing and flags both fields', () => {
-    const r = parentAccountabilitySchema.safeParse({ ...base, enabled: true });
-    expect(errorFor(r, 'parent_name')).toBe(PARENT_CONTACT_REQUIRED_COPY);
-    expect(r.success).toBe(false);
-  });
-
-  it('rejects an implausible phone number', () => {
-    expect(parentAccountabilitySchema.safeParse({ ...base, parent_phone: 'call me' }).success).toBe(false);
+  it('rejects a daily cap outside 1–3', () => {
+    expect(parentAccountabilitySchema.safeParse({ ...base, daily_alert_cap: 0 }).success).toBe(false);
+    expect(parentAccountabilitySchema.safeParse({ ...base, daily_alert_cap: 4 }).success).toBe(false);
   });
 
   it.each(['high_only', 'high_and_normal', 'any_task'])('accepts the %s threshold', (priority_threshold) => {

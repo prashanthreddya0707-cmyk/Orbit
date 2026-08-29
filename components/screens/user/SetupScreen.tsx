@@ -50,8 +50,6 @@ export function SetupScreen({ onFinish }: { onFinish: () => void }) {
     duration_minutes: 30,
     short_term: '',
     long_term: '',
-    parent_name: '',
-    parent_phone: '',
   });
 
   const set = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) =>
@@ -103,28 +101,10 @@ export function SetupScreen({ onFinish }: { onFinish: () => void }) {
       await profileApi.createGoal({ kind: 'short_term', description: values.short_term, target_date: null });
       await profileApi.createGoal({ kind: 'long_term', description: values.long_term, target_date: null });
 
-      if (values.parent_name.trim() && values.parent_phone.trim()) {
-        await profileApi.updateParentSettings({
-          enabled: false,
-          parent_name: values.parent_name,
-          parent_phone: values.parent_phone,
-          priority_threshold: 'high_only',
-          grace_period: '60_min',
-          daily_alert_cap: 1,
-        });
-      }
-
       await profileApi.completeOnboarding();
-      // Guided setup writes across four modules at once, so this is the one
+      // Guided setup writes across three modules at once, so this is the one
       // place a broad invalidation is the honest description of what changed.
-      await invalidate(
-        qk.profile(), qk.goals(), qk.parentSettings(), qk.routines(), qk.tasks(),
-      );
-      // Guided setup writes across four modules at once, so this is the one
-      // place a broad invalidation is the honest description of what changed.
-      await invalidate(
-        qk.profile(), qk.goals(), qk.parentSettings(), qk.routines(), qk.tasks(),
-      );
+      await invalidate(qk.profile(), qk.goals(), qk.routines(), qk.tasks());
       markOnboarded();
       setDone(true);
     } catch (err) {
@@ -250,20 +230,6 @@ export function SetupScreen({ onFinish }: { onFinish: () => void }) {
                 <Field label="Long-term goal" hint="Where this is all heading." error={errors.long_term} required>
                   {(p) => <input {...p} className="input" value={values.long_term} onChange={(e) => set('long_term', e.target.value)} />}
                 </Field>
-
-                <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 'var(--space-4)' }}>
-                  <p className="caption" style={{ marginBottom: 'var(--space-3)' }}>
-                    Optional: add a parent or guardian now if you might want Parent Accountability later.
-                    You can turn it on from your profile — adding them here does not enable anything.
-                  </p>
-                  <Field label="Parent or guardian name (optional)" error={errors.parent_name}>
-                    {(p) => <input {...p} className="input" value={values.parent_name} onChange={(e) => set('parent_name', e.target.value)} />}
-                  </Field>
-                  <div style={{ height: 'var(--space-4)' }} />
-                  <Field label="Their phone number (optional)" error={errors.parent_phone}>
-                    {(p) => <input {...p} className="input" type="tel" value={values.parent_phone} onChange={(e) => set('parent_phone', e.target.value)} />}
-                  </Field>
-                </div>
               </>
             )}
           </div>

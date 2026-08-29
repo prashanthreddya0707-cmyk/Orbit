@@ -143,19 +143,20 @@ password is written into the file.
 
 ## Edge Functions
 
-Six, and deliberately no more. Everything else is direct table access protected
-by RLS.
+Five, and deliberately no more. Everything else is direct table access
+protected by RLS. Parent Accountability escalation delivers entirely in-app —
+see `process_parent_alerts()` — so there is no Edge Function or SMS provider
+in that path.
 
 | Function | Caller & auth | Needs configured |
 |---|---|---|
 | `generate-ai-review` | student or admin session (JWT) | `ORBIT_ENCRYPTION_KEY`, `AI_PROVIDER_*` |
 | `ai-buddy-chat` | student session (JWT) | `ORBIT_ENCRYPTION_KEY`, `AI_PROVIDER_*` |
 | `telegram-webhook` | Telegram, via `X-Telegram-Bot-Api-Secret-Token` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` |
-| `send-parent-alert` | scheduler (`x-orbit-cron-secret`) or admin JWT | `ORBIT_CRON_SECRET`, `SMS_PROVIDER_*` |
 | `push-telegram-brief` | scheduler (`x-orbit-cron-secret`) | `ORBIT_CRON_SECRET`, `TELEGRAM_BOT_TOKEN` |
 | `purge-deleted-accounts` | scheduler (`x-orbit-cron-secret`) | `ORBIT_CRON_SECRET` |
 
-All six read `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, which Supabase
+All five read `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, which Supabase
 injects automatically. Set the rest with:
 
 ```bash

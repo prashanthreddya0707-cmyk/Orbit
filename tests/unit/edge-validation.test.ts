@@ -20,8 +20,6 @@ const BuddyChatBody = z.object({
   message: z.string().trim().min(1).max(2000),
 });
 
-const SendParentAlertBody = z.object({ alert_id: z.string().uuid() });
-
 const TelegramUpdate = z.object({
   message: z.object({
     chat: z.object({ id: z.union([z.number(), z.string()]) }),
@@ -87,14 +85,6 @@ describe('ai-buddy-chat input', () => {
 
   it('rejects a non-uuid review id', () => {
     expect(BuddyChatBody.safeParse({ review_id: 'latest', message: 'hi' }).success).toBe(false);
-  });
-});
-
-describe('send-parent-alert input', () => {
-  it('requires a uuid alert id', () => {
-    expect(SendParentAlertBody.safeParse({ alert_id: '11111111-1111-4111-8111-111111111111' }).success).toBe(true);
-    expect(SendParentAlertBody.safeParse({ alert_id: 1 }).success).toBe(false);
-    expect(SendParentAlertBody.safeParse({}).success).toBe(false);
   });
 });
 

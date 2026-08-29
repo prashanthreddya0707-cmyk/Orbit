@@ -245,7 +245,7 @@ async function seedDataFor(accounts: Accounts): Promise<SeededWorld> {
 
   const highPriority = tasks.find((_, i) => taskSeed[i]![3] === 'High')!;
   await insert(svc, 'parent_accountability_settings', [{
-    user_id: studentId, enabled: true, parent_name: 'Meera Rao', parent_phone: '+919876543210',
+    user_id: studentId, enabled: true,
     priority_threshold: 'high_only', grace_period: '30_min', daily_alert_cap: 3,
   }], 'user_id');
   await insert(svc, 'parent_alerts', [{

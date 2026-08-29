@@ -455,10 +455,10 @@ describe('§6.4 Parent Accountability escalation', () => {
   const enable = async (opts: { threshold?: string; grace?: string; cap?: number } = {}) => {
     await db().query(
       `insert into public.parent_accountability_settings
-         (user_id, enabled, parent_name, parent_phone, priority_threshold, grace_period, daily_alert_cap)
-       values ($1, true, 'Parent', '+15550000', $2, $3, $4)
+         (user_id, enabled, priority_threshold, grace_period, daily_alert_cap)
+       values ($1, true, $2, $3, $4)
        on conflict (user_id) do update set
-         enabled = true, parent_name = 'Parent', parent_phone = '+15550000',
+         enabled = true,
          priority_threshold = excluded.priority_threshold,
          grace_period = excluded.grace_period,
          daily_alert_cap = excluded.daily_alert_cap,
@@ -509,7 +509,7 @@ describe('§6.4 Parent Accountability escalation', () => {
   it('arms nothing at all while the feature is switched off', async () => {
     await db().query(
       `insert into public.parent_accountability_settings (user_id, enabled) values ($1, false)
-       on conflict (user_id) do update set enabled = false, parent_name = null, parent_phone = null`, [USER]);
+       on conflict (user_id) do update set enabled = false`, [USER]);
     await addTask('High');
     expect(await alerts()).toHaveLength(0);
   });
@@ -544,30 +544,34 @@ describe('§6.4 Parent Accountability escalation', () => {
     expect((await alerts())[0].status).toBe('resolved');
   });
 
-  it('hands the alert over for sending once the grace period lapses with no action', async () => {
+  it('delivers the escalation in-app and finalizes the alert once the grace period lapses with no action', async () => {
     await enable();
     await addTask('High');
     const due = await db().query(`select * from public.process_parent_alerts(now() + interval '1 day')`);
     expect(due.rows).toHaveLength(1);
 
-    // The sweep must not mark it sent itself — only a real provider call does.
-    expect((await alerts())[0].status).toBe('pending');
+    // In-app delivery cannot fail the way an outbound provider call could, so
+    // the sweep finalizes the alert itself, in the same pass.
+    expect((await alerts())[0].status).toBe('sent');
 
+    // The notification's escalation_status tracks the *task*, not delivery —
+    // it stays 'pending' until the task is actually completed or rescheduled.
     const { rows } = await db().query(
-      `select escalation_status from public.notifications
+      `select title, body, escalation_status from public.notifications
        where user_id = $1 and type = 'parent_escalation'`, [USER]);
     expect(rows[0].escalation_status).toBe('pending');
+    expect(rows[0].title).toBe('Accountability escalation');
+    expect(rows[0].body).toMatch(/flagged as a parent accountability escalation/);
   });
 
-  it('stops at the daily cap and sends nothing further that day', async () => {
+  it('stops at the daily cap and delivers nothing further that day', async () => {
     await enable({ cap: 1, threshold: 'any_task' });
     await addTask('High', '09:00');
     await addTask('High', '10:00');
 
     const first = await db().query(`select * from public.process_parent_alerts(now() + interval '1 day')`);
-    expect(first.rows.length).toBeGreaterThanOrEqual(1);
+    expect(first.rows).toHaveLength(1);
 
-    await db().query(`select public.mark_parent_alert_sent($1)`, [first.rows[0].alert_id]);
     const { rows: settings } = await db().query(
       `select alerts_sent_today from public.parent_accountability_settings where user_id = $1`, [USER]);
     expect(settings[0].alerts_sent_today).toBe(1);
@@ -580,12 +584,12 @@ describe('§6.4 Parent Accountability escalation', () => {
     expect(stillPending).toHaveLength(1);
   });
 
-  it('refuses to record a send that would breach the cap', async () => {
+  it('mark_parent_alert_sent still refuses a send that would breach the cap, independent of the sweep', async () => {
     await enable({ cap: 1, threshold: 'any_task' });
     await addTask('High', '09:00');
     await addTask('High', '10:00');
-    const due = await db().query(`select * from public.process_parent_alerts(now() + interval '1 day')`);
-    await db().query(`select public.mark_parent_alert_sent($1)`, [due.rows[0].alert_id]);
+    // One sweep pass fills the cap and finalizes the first alert itself.
+    await db().query(`select * from public.process_parent_alerts(now() + interval '1 day')`);
 
     const remaining = (await alerts()).find((a) => a.status === 'pending')!;
     await expect(
@@ -603,20 +607,27 @@ describe('§6.4 Parent Accountability escalation', () => {
     const due = await db().query(`select * from public.process_parent_alerts(now() + interval '1 day')`);
     expect(due.rows).toHaveLength(1);
 
+    // Reset to 0 for the new day, then incremented by the one alert this pass
+    // just delivered and finalized.
     const { rows } = await db().query(
       `select alerts_sent_today, alerts_reset_date from public.parent_accountability_settings where user_id = $1`, [USER]);
-    expect(rows[0].alerts_sent_today).toBe(0);
+    expect(rows[0].alerts_sent_today).toBe(1);
   });
 
-  it('records a provider failure without ever marking the alert sent', async () => {
+  it('mark_parent_alert_failed remains available as a manual override, independent of the sweep', async () => {
+    // The sweep itself has no failure path now that delivery is in-app — this
+    // proves the RPC still works correctly if ever invoked directly, e.g. by
+    // an operator resolving a data inconsistency by hand.
     await enable();
     await addTask('High');
-    const due = await db().query(`select * from public.process_parent_alerts(now() + interval '1 day')`);
+    // The tasks_sync_parent_alert trigger already armed one pending alert.
+    const alertId = (await alerts())[0].id;
+
     await db().query(`select public.mark_parent_alert_failed($1, $2)`,
-      [due.rows[0].alert_id, 'sms provider responded 500']);
+      [alertId, 'manual override for testing']);
 
     const { rows } = await db().query(
-      `select status, sent_at, failure_reason from public.parent_alerts where id = $1`, [due.rows[0].alert_id]);
+      `select status, sent_at, failure_reason from public.parent_alerts where id = $1`, [alertId]);
     expect(rows[0].status).toBe('failed');
     expect(rows[0].sent_at).toBeNull();
   });
