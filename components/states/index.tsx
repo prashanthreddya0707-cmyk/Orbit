@@ -75,17 +75,25 @@ export function ErrorState({
 }
 
 export function SuccessState({
-  screen, onAction,
+  screen, onAction, title,
 }: {
   screen: ScreenKey;
   onAction?: () => void;
+  /**
+   * Overrides `copy.successTitle` for the one real case this screen has
+   * user-specific data to show — e.g. the signed-in student's own name. Left
+   * undefined, this renders the static prototype copy exactly as before,
+   * which is what the `?state=success` switcher still forces for QA/testing
+   * with no real signed-in user behind it.
+   */
+  title?: string;
 }) {
   const copy = screenCopy(screen);
   return (
     <Card>
       <div className="state" role="status">
         <CheckCircle2 size={48} color="var(--data-exercise)" aria-hidden="true" />
-        <h2 className="state__title">{copy.successTitle}</h2>
+        <h2 className="state__title">{title ?? copy.successTitle}</h2>
         <p className="state__body">{copy.successBody}</p>
         {copy.successCta && (
           <Button variant="primary" onClick={onAction}>{copy.successCta}</Button>

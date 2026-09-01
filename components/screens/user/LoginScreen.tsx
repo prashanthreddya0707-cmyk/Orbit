@@ -11,6 +11,7 @@ import { fieldErrors, loginSchema } from '@/lib/schemas';
 import { useScreenState } from '@/lib/state/screen-state';
 import { useSession } from '@/lib/state/session';
 import { BLOCKED_COPY } from '@/lib/data/auth';
+import * as profileApi from '@/lib/data/profile';
 
 /**
  * Log in.
@@ -37,6 +38,7 @@ export function LoginScreen({
   const [formError, setFormError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [done, setDone] = React.useState(false);
+  const [welcomeName, setWelcomeName] = React.useState('');
 
   const set = (key: keyof typeof values) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setValues((v) => ({ ...v, [key]: e.target.value }));
@@ -53,6 +55,10 @@ export function LoginScreen({
     setSubmitting(true);
     try {
       await signIn(parsed.data.email, parsed.data.password);
+      // Read the name back from the signed-in student's own profile row —
+      // this is what makes the greeting theirs, not the design prototype's.
+      const profile = await profileApi.getProfile();
+      setWelcomeName(profile.full_name);
       setDone(true);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Sign-in failed.');
@@ -64,7 +70,17 @@ export function LoginScreen({
   if (state === 'loading') return <div className="authpage"><div className="authcard"><LoadingState label="Signing you in" /></div></div>;
   if (state === 'error') return <div className="authpage"><div className="authcard"><ErrorState screen="login" /></div></div>;
   if (state === 'success' || done) {
-    return <div className="authpage"><div className="authcard"><SuccessState screen="login" onAction={onSuccess} /></div></div>;
+    // `?state=` forces this screen without a real sign-in, so there is no
+    // profile to read a name from in that path — the static prototype title
+    // still applies there.
+    const title = done && welcomeName ? `Welcome back, ${welcomeName} 👋` : undefined;
+    return (
+      <div className="authpage">
+        <div className="authcard">
+          <SuccessState screen="login" onAction={onSuccess} title={title} />
+        </div>
+      </div>
+    );
   }
 
   if (blocked) {

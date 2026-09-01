@@ -8,6 +8,7 @@ import { ErrorState, LoadingState, SuccessState } from '@/components/states';
 import { fieldErrors, signUpSchema } from '@/lib/schemas';
 import { useScreenState } from '@/lib/state/screen-state';
 import { useSession } from '@/lib/state/session';
+import * as profileApi from '@/lib/data/profile';
 
 /**
  * Sign up.
@@ -16,6 +17,10 @@ import { useSession } from '@/lib/state/session';
  *   supabase.auth.signUp({ email, password, options: { data: { full_name } } })
  * The profile row is created by a database trigger, so there is deliberately no
  * "create profile" step here for Phase 3 to remove.
+ *
+ * The success screen's "Welcome, {name}" reads the name back from that row
+ * rather than echoing what was typed into the form — the point is to prove
+ * handle_new_user() actually persisted it, not just to redisplay local state.
  */
 export function SignUpScreen({
   onSuccess, onLogin,
@@ -30,6 +35,7 @@ export function SignUpScreen({
   const [submitting, setSubmitting] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
   const [done, setDone] = React.useState(false);
+  const [welcomeName, setWelcomeName] = React.useState('');
 
   const set = (key: keyof typeof values) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setValues((v) => ({ ...v, [key]: e.target.value }));
@@ -46,6 +52,12 @@ export function SignUpScreen({
     setSubmitting(true);
     try {
       await signUp(parsed.data);
+      // handle_new_user() has already run by the time signUp() resolves — the
+      // profile row is created by the same trigger that creates the session.
+      // Reading it back here, rather than reusing `values.full_name`, is what
+      // actually proves the name was saved rather than just typed.
+      const profile = await profileApi.getProfile();
+      setWelcomeName(profile.full_name);
       setDone(true);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Sign-up failed.');
@@ -57,7 +69,18 @@ export function SignUpScreen({
   if (state === 'loading') return <div className="authpage"><div className="authcard"><LoadingState label="Creating your account" /></div></div>;
   if (state === 'error') return <div className="authpage"><div className="authcard"><ErrorState screen="signup" /></div></div>;
   if (state === 'success' || done) {
-    return <div className="authpage"><div className="authcard"><SuccessState screen="signup" onAction={onSuccess} /></div></div>;
+    // `done` means this is a real, just-created account with a name read
+    // back from its profile row. The `?state=` switcher forces `success`
+    // without ever calling signUp(), so there is no real name in that path
+    // and the static prototype title still applies.
+    const title = done && welcomeName ? `Welcome, ${welcomeName} 👋` : undefined;
+    return (
+      <div className="authpage">
+        <div className="authcard">
+          <SuccessState screen="signup" onAction={onSuccess} title={title} />
+        </div>
+      </div>
+    );
   }
 
   return (

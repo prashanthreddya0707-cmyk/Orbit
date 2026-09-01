@@ -19,7 +19,9 @@ test('sign up → guided setup → dashboard → create a task → complete it �
   await page.getByLabel('Password').fill('a-real-new-password-123');
   await page.getByRole('button', { name: 'Create account' }).click();
 
-  await expect(page.getByText('Account created')).toBeVisible();
+  // The title is read back from the profile row handle_new_user() created,
+  // not the design prototype's static "Account created" copy.
+  await expect(page.getByText('Welcome, Meera Krishnan 👋')).toBeVisible();
   await page.getByRole('button', { name: 'Start guided setup' }).click();
 
   // A new account is unonboarded, which is what routes it to guided setup — the
