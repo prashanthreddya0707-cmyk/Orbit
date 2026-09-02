@@ -41,9 +41,21 @@ async function sessionFor(userId: string, email: string): Promise<Session> {
   };
 }
 
+/**
+ * Null means the account was created but the caller is NOT signed in yet —
+ * GoTrue answers `signUp` with a user and no session when email confirmation
+ * is required. That case must never be treated as "signed in": the browser
+ * may still be holding an entirely different, unrelated session (someone
+ * tested the admin console earlier in the same tab, say), and building a
+ * Session object here regardless would let every subsequent "current user"
+ * read run against whoever that stale session actually belongs to — visibly,
+ * as a wrong name on a welcome screen, or silently, as onboarding data written
+ * under the wrong account. Explicitly signing out clears that stale session
+ * rather than leaving it in place for the next screen to trip over.
+ */
 export async function signUp(input: {
   full_name: string; email: string; password: string;
-}): Promise<Session> {
+}): Promise<Session | null> {
   const { data, error } = await supabase().auth.signUp({
     email: input.email.trim().toLowerCase(),
     password: input.password,
@@ -65,6 +77,11 @@ export async function signUp(input: {
   if (!data.user) throw new DataError('Sign-up did not complete. Try again.');
   if (data.user.identities?.length === 0) {
     throw new DataError('An account with that email already exists. Try logging in instead.');
+  }
+
+  if (!data.session) {
+    await supabase().auth.signOut();
+    return null;
   }
 
   // A new account is unonboarded, which is what routes it to guided setup.

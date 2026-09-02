@@ -36,6 +36,11 @@ export function SignUpScreen({
   const [formError, setFormError] = React.useState<string | null>(null);
   const [done, setDone] = React.useState(false);
   const [welcomeName, setWelcomeName] = React.useState('');
+  // True when signUp() created the account but issued no session — GoTrue's
+  // behaviour whenever the project requires email confirmation. There is
+  // nobody signed in yet in that case, so there is no profile to read a name
+  // from and guided setup must not be offered.
+  const [needsConfirmation, setNeedsConfirmation] = React.useState(false);
 
   const set = (key: keyof typeof values) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setValues((v) => ({ ...v, [key]: e.target.value }));
@@ -51,13 +56,24 @@ export function SignUpScreen({
     setErrors({});
     setSubmitting(true);
     try {
-      await signUp(parsed.data);
-      // handle_new_user() has already run by the time signUp() resolves — the
-      // profile row is created by the same trigger that creates the session.
-      // Reading it back here, rather than reusing `values.full_name`, is what
-      // actually proves the name was saved rather than just typed.
-      const profile = await profileApi.getProfile();
-      setWelcomeName(profile.full_name);
+      const signedIn = await signUp(parsed.data);
+      if (signedIn) {
+        // handle_new_user() has already run by the time signUp() resolves —
+        // the profile row is created by the same trigger that creates the
+        // session. Reading it back here, rather than reusing
+        // `values.full_name`, is what actually proves the name was saved
+        // rather than just typed. A failure here is a display hiccup, not a
+        // failed sign-up — the account exists either way — so it falls back
+        // to the generic title rather than reporting the sign-up itself failed.
+        try {
+          const profile = await profileApi.getProfile();
+          setWelcomeName(profile.full_name);
+        } catch {
+          setWelcomeName('');
+        }
+      } else {
+        setNeedsConfirmation(true);
+      }
       setDone(true);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Sign-up failed.');
@@ -69,10 +85,24 @@ export function SignUpScreen({
   if (state === 'loading') return <div className="authpage"><div className="authcard"><LoadingState label="Creating your account" /></div></div>;
   if (state === 'error') return <div className="authpage"><div className="authcard"><ErrorState screen="signup" /></div></div>;
   if (state === 'success' || done) {
-    // `done` means this is a real, just-created account with a name read
-    // back from its profile row. The `?state=` switcher forces `success`
-    // without ever calling signUp(), so there is no real name in that path
-    // and the static prototype title still applies.
+    // `done` means this is a real, just-created account. The `?state=`
+    // switcher forces `success` without ever calling signUp(), so there is no
+    // real outcome in that path and the static prototype copy still applies.
+    if (done && needsConfirmation) {
+      return (
+        <div className="authpage">
+          <div className="authcard">
+            <SuccessState
+              screen="signup"
+              onAction={onLogin}
+              title="Confirm your email"
+              body={`We've sent a confirmation link to ${values.email}. Verify it, then log in to get started.`}
+              ctaLabel="Go to login"
+            />
+          </div>
+        </div>
+      );
+    }
     const title = done && welcomeName ? `Welcome, ${welcomeName} 👋` : undefined;
     return (
       <div className="authpage">

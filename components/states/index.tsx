@@ -75,28 +75,33 @@ export function ErrorState({
 }
 
 export function SuccessState({
-  screen, onAction, title,
+  screen, onAction, title, body, ctaLabel,
 }: {
   screen: ScreenKey;
   onAction?: () => void;
   /**
-   * Overrides `copy.successTitle` for the one real case this screen has
-   * user-specific data to show — e.g. the signed-in student's own name. Left
-   * undefined, this renders the static prototype copy exactly as before,
-   * which is what the `?state=success` switcher still forces for QA/testing
-   * with no real signed-in user behind it.
+   * Overrides `copy.successTitle`/`successBody`/`successCta` for the real
+   * cases these screens have user-specific data or a genuinely different
+   * outcome to show — e.g. the signed-in student's own name, or "confirm your
+   * email" instead of "you're in" when sign-up didn't establish a session.
+   * Left undefined, this renders the static prototype copy exactly as
+   * before, which is what the `?state=success` switcher still forces for
+   * QA/testing with no real signed-in user behind it.
    */
   title?: string;
+  body?: string;
+  ctaLabel?: string;
 }) {
   const copy = screenCopy(screen);
+  const cta = ctaLabel ?? copy.successCta;
   return (
     <Card>
       <div className="state" role="status">
         <CheckCircle2 size={48} color="var(--data-exercise)" aria-hidden="true" />
         <h2 className="state__title">{title ?? copy.successTitle}</h2>
-        <p className="state__body">{copy.successBody}</p>
-        {copy.successCta && (
-          <Button variant="primary" onClick={onAction}>{copy.successCta}</Button>
+        <p className="state__body">{body ?? copy.successBody}</p>
+        {cta && (
+          <Button variant="primary" onClick={onAction}>{cta}</Button>
         )}
       </div>
     </Card>

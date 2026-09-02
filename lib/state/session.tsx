@@ -34,7 +34,8 @@ export interface SessionState {
 
 interface SessionContextValue extends SessionState {
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (input: { full_name: string; email: string; password: string }) => Promise<void>;
+  /** Resolves true when the account is signed in immediately, false when email confirmation is required first. */
+  signUp: (input: { full_name: string; email: string; password: string }) => Promise<boolean>;
   adminSignIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   markOnboarded: () => void;
@@ -123,7 +124,8 @@ export function SessionProvider({
     async (input: { full_name: string; email: string; password: string }) => {
       const next = await auth.signUp(input);
       setSessionRaw(next);
-      setOnboarded(false);
+      if (next) setOnboarded(false);
+      return next !== null;
     },
     [],
   );

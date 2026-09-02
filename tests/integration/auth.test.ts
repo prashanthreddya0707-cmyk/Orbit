@@ -41,6 +41,9 @@ describe('sign-up', () => {
       full_name: 'Meera Krishnan', email, password: 'a-genuinely-new-password',
     });
 
+    // The local stack auto-confirms email, so a real session always comes
+    // back here — null would mean signUp() got no session from GoTrue at all.
+    if (!session) throw new Error('signUp() unexpectedly returned no session');
     expect(session.role).toBe('student');
 
     // The client never inserted this row.
