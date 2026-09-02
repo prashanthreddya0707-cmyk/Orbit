@@ -165,6 +165,67 @@ begin
           '{"full_name":"Ada Operator"}'::jsonb, '{"orbit_role":"admin"}'::jsonb)
   on conflict (id) do nothing;
 
+  -- The two inserts above only set the columns the local shim's stand-in
+  -- auth.users has. A real GoTrue schema (the hosted project, and the local
+  -- stack that runs GoTrue for real) carries more, and three of those columns
+  -- decide whether these accounts can sign in at all:
+  --
+  --   aud/role            GoTrue looks a user up by email AND audience. Left
+  --                       null, `FindUserByEmailAndAudience` matches nothing
+  --                       and the password flow answers "Invalid login
+  --                       credentials" for an account that plainly exists.
+  --   email_confirmed_at  enable_confirmations is on (supabase/config.toml),
+  --                       so an unconfirmed account is refused with
+  --                       "Email not confirmed" and there is no inbox behind
+  --                       @orbit.dev to confirm it from.
+  --   the token columns   GoTrue scans confirmation_token and friends into Go
+  --                       strings; a NULL there fails the scan and surfaces as
+  --                       a 500 rather than as anything diagnosable.
+  --
+  -- Guarded on the column actually existing so the same file still seeds the
+  -- shim, where none of this applies.
+  if exists (
+    select 1 from information_schema.columns
+     where table_schema = 'auth' and table_name = 'users'
+       and column_name = 'email_confirmed_at'
+  ) then
+    execute $sql$
+      update auth.users
+         set aud = 'authenticated',
+             role = 'authenticated',
+             instance_id = coalesce(instance_id, '00000000-0000-0000-0000-000000000000'::uuid),
+             email_confirmed_at = coalesce(email_confirmed_at, now()),
+             raw_app_meta_data = raw_app_meta_data
+                                 || jsonb_build_object('provider', 'email',
+                                                       'providers', jsonb_build_array('email')),
+             confirmation_token = coalesce(confirmation_token, ''),
+             recovery_token = coalesce(recovery_token, ''),
+             email_change_token_new = coalesce(email_change_token_new, ''),
+             email_change = coalesce(email_change, '')
+       where id = any($1)
+    $sql$ using array[v_student, v_admin];
+  end if;
+
+  -- GoTrue also expects an identity per sign-in method. Without the email
+  -- identity the account signs in but reads back as having no providers, which
+  -- is what `signUp`'s duplicate-account check keys off (lib/data/auth.ts).
+  if to_regclass('auth.identities') is not null then
+    execute $sql$
+      insert into auth.identities
+        (provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+      select u.id::text, u.id,
+             jsonb_build_object('sub', u.id::text, 'email', u.email,
+                                'email_verified', true, 'phone_verified', false),
+             'email', now(), now(), now()
+        from auth.users u
+       where u.id = any($1)
+         and not exists (
+           select 1 from auth.identities i
+            where i.user_id = u.id and i.provider = 'email'
+         )
+    $sql$ using array[v_student, v_admin];
+  end if;
+
   update public.profiles
      set college = 'Test College', course_and_year = 'BSc Computer Science, Year 2',
          onboarded_at = now()
