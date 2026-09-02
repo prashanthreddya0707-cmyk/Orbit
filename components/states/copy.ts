@@ -138,7 +138,11 @@ export const SCREEN_COPY = {
     errorTitle: "Couldn't sign in",
     errorBody: 'The console did not respond. Try again in a moment.',
     successTitle: 'Signed in to the console',
-    successBody: '1,248 users, 187 active right now.',
+    // Deliberately carries no figures. This renders on every real admin login,
+    // so a hardcoded count would state a number the platform has never checked
+    // — on a fresh deployment the old copy claimed 1,248 users against an empty
+    // database. Live totals belong on the dashboard, which actually queries them.
+    successBody: 'You are signed in as a platform operator.',
     successCta: 'Open admin dashboard',
   },
   adminDashboard: {
@@ -183,7 +187,7 @@ export const SCREEN_COPY = {
   },
   adminUsers: {
     emptyTitle: 'No users match that search',
-    emptyBody: 'Try a different name or email, or clear the search to see all 1,248 accounts.',
+    emptyBody: 'Try a different name or email, or clear the search to see every account.',
     emptyCta: 'Clear search',
     errorTitle: "Couldn't load the user list",
     errorBody: 'The directory didn’t respond. No accounts were changed.',
