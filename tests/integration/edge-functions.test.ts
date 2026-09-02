@@ -100,6 +100,103 @@ describe('telegram-webhook', () => {
     expect(logs[0]!.user_id).toBeNull();
   });
 
+  /**
+   * Pairing, through the real webhook — the step that makes every command
+   * above reachable by an actual person. Everything here uses `world.otherId`
+   * and a Telegram id the outer beforeEach has not linked.
+   */
+  describe('/start pairing', () => {
+    const UNLINKED_TG = '77712345';
+
+    const issueCodeFor = async (userId: string): Promise<string> => {
+      const [row] = await withDb(async (db) => {
+        await db.query(`set role authenticated`);
+        await db.query(
+          `select set_config('request.jwt.claims', $1, false)`,
+          [JSON.stringify({ role: 'authenticated', sub: userId })],
+        );
+        const { rows } = await db.query(`select code from public.issue_telegram_pairing_code()`);
+        await db.query('reset role');
+        return rows;
+      });
+      return String(row.code);
+    };
+
+    const start = (text: string, from = UNLINKED_TG) => invoke(
+      { message: { chat: { id: 3 }, from: { id: from, username: 'priya_tg' }, text } },
+      { 'X-Telegram-Bot-Api-Secret-Token': WEBHOOK_SECRET },
+    );
+
+    it('connects the account when the code is right, and logs it as ok', async () => {
+      const code = await issueCodeFor(world.otherId);
+
+      const { status } = await start(`/start ${code}`);
+      expect(status).toBe(200);
+
+      const [link] = await withDb(async (db) => (await db.query(
+        `select user_id, telegram_user_id, telegram_username from public.telegram_links
+          where telegram_user_id = $1`, [UNLINKED_TG],
+      )).rows);
+      expect(link).toMatchObject({
+        user_id: world.otherId, telegram_user_id: UNLINKED_TG, telegram_username: 'priya_tg',
+      });
+
+      const logs = await commandLogs();
+      expect(logs[0]!.command).toBe('/start');
+      expect(logs[0]!.status).toBe('ok');
+      expect(logs[0]!.user_id).toBe(world.otherId);
+    });
+
+    it('the paired account can immediately use a real command', async () => {
+      // The point of pairing: /today stops answering "you are not connected".
+      const code = await issueCodeFor(world.otherId);
+      await start(`/start ${code}`);
+
+      const { status } = await invoke(
+        { message: { chat: { id: 3 }, from: { id: UNLINKED_TG }, text: '/today' } },
+        { 'X-Telegram-Bot-Api-Secret-Token': WEBHOOK_SECRET },
+      );
+      expect(status).toBe(200);
+
+      const logs = await commandLogs();
+      expect(logs[0]!.command).toBe('/today');
+      expect(logs[0]!.status).toBe('ok');
+      expect(logs[0]!.user_id).toBe(world.otherId);
+    });
+
+    it('refuses a wrong code and connects nothing', async () => {
+      await start('/start ZZZZ2345');
+
+      const links = await withDb(async (db) => (await db.query(
+        `select 1 from public.telegram_links where telegram_user_id = $1`, [UNLINKED_TG],
+      )).rows);
+      expect(links).toHaveLength(0);
+
+      const logs = await commandLogs();
+      expect(logs[0]!.status).toBe('no_match');
+    });
+
+    it('a bare /start explains where to find the code rather than failing', async () => {
+      const { status } = await start('/start');
+      expect(status).toBe(200);
+
+      const logs = await commandLogs();
+      expect(logs[0]!.command).toBe('/start');
+      expect(logs[0]!.status).toBe('no_match');
+    });
+
+    it('will not attach a Telegram account that is already linked elsewhere', async () => {
+      // '58120931' belongs to world.studentId via the outer beforeEach.
+      const code = await issueCodeFor(world.otherId);
+      await start(`/start ${code}`, '58120931');
+
+      const [link] = await withDb(async (db) => (await db.query(
+        `select user_id from public.telegram_links where telegram_user_id = '58120931'`,
+      )).rows);
+      expect(link.user_id).toBe(world.studentId);
+    });
+  });
+
   it('/done marks the matching task complete in the same table the planner reads', async () => {
     await invoke(
       { message: { chat: { id: 1 }, from: { id: '58120931' }, text: '/done gym' } },

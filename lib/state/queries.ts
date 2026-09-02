@@ -45,6 +45,7 @@ export const qk = {
 
   // telegram
   telegram: () => ['telegram'] as const,
+  telegramPairingCode: () => ['telegram', 'pairing-code'] as const,
 
   // legal
   legal: () => ['legal'] as const,

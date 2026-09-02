@@ -169,6 +169,57 @@ endpoint, so changing provider is a change to `AI_PROVIDER_BASE_URL` and
 
 ---
 
+## Turning the Telegram bot on
+
+The bot is optional — everything it does, the app already does — but nothing
+about it works until all four of these are true.
+
+1. **Create the bot.** Talk to [@BotFather](https://t.me/BotFather), create one,
+   keep the token it gives you.
+
+2. **Set the Edge Function secrets** (Supabase, not the Next.js host).
+   `TELEGRAM_WEBHOOK_SECRET` is a value you invent — Telegram echoes it back on
+   every call and the webhook refuses anything that does not match, which is
+   what stops the endpoint being driven by anyone who finds its URL.
+
+   ```bash
+   supabase secrets set \
+     TELEGRAM_BOT_TOKEN=<from BotFather> \
+     TELEGRAM_WEBHOOK_SECRET=$(openssl rand -hex 32)
+   ```
+
+3. **Point Telegram at the webhook.** Telegram delivers nothing until told
+   where to, and the `secret_token` here must equal `TELEGRAM_WEBHOOK_SECRET`:
+
+   ```bash
+   curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+     -d "url=https://<project-ref>.supabase.co/functions/v1/telegram-webhook" \
+     -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>"
+   ```
+
+4. **Tell the app the bot's @username**, so the Telegram screen can build the
+   deep link and name the right bot: set `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`
+   (defaults to `OrbitBuddyBot`) wherever the Next.js app is hosted.
+
+### How a student connects
+
+Pairing is deliberately split across both sides, because `telegram_user_id` is
+a value a browser could invent and only Telegram can vouch for:
+
+1. The app's Telegram screen calls `issue_telegram_pairing_code()` and shows an
+   8-character code, good for 15 minutes and one use.
+2. The student sends it to the bot — `/start ABCD2345`, or by tapping the
+   `t.me/<bot>?start=ABCD2345` deep link, which fills it in for them.
+3. `telegram-webhook` calls `redeem_telegram_pairing_code()`, which consumes the
+   code under a row lock and writes the `telegram_links` row.
+4. The screen is polling, sees the link, and flips to "Connected".
+
+The client has no INSERT path onto `telegram_links` at all — the database
+revokes it — so that server-side redemption is the only way a link is ever
+created.
+
+---
+
 ## Scheduled jobs
 
 | Job | Schedule (UTC) | Does |

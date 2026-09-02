@@ -30,14 +30,26 @@ export function TelegramScreen({ onNavigate }: { onNavigate: (path: string) => v
 
   const connected = link.data;
 
-  // Pairing is decided by the telegram-webhook Edge Function, not here, so the
-  // screen polls for the link row instead of submitting anything. Polling stops
-  // as soon as the link exists — there is nothing further to wait for.
+  // The code is issued here but redeemed by the telegram-webhook Edge Function,
+  // so the screen polls for the link row rather than submitting anything. The
+  // RPC returns the same code until it expires, so re-issuing on mount does not
+  // move the target while someone is typing it into Telegram.
+  const pairing = useOrbitQuery(
+    qk.telegramPairingCode(),
+    () => telegramApi.issueTelegramPairingCode(),
+    { enabled: !link.loading && !connected },
+  );
+
   React.useEffect(() => {
     if (connected) return undefined;
     const timer = setInterval(() => link.reload(), 5000);
     return () => clearInterval(timer);
   }, [connected, link]);
+
+  const code = pairing.data?.code ?? null;
+  const deepLink = code
+    ? `https://t.me/${telegramApi.TELEGRAM_BOT_USERNAME}?start=${code}`
+    : null;
 
   return (
     <ScreenStates
@@ -82,33 +94,86 @@ export function TelegramScreen({ onNavigate }: { onNavigate: (path: string) => v
               />
               <ol className="body" style={{ paddingLeft: '1.2em', marginTop: 0 }}>
                 <li style={{ marginBottom: 'var(--space-2)' }}>
-                  Open Telegram and start a chat with <strong>@OrbitBuddyBot</strong>.
+                  Open Telegram and start a chat with{' '}
+                  <strong>@{telegramApi.TELEGRAM_BOT_USERNAME}</strong>.
                 </li>
                 <li style={{ marginBottom: 'var(--space-2)' }}>
-                  Send it <code>/start</code>. The bot confirms which Orbit account it
-                  is linking to before it connects anything.
+                  Send it <code>/start</code> followed by your connect code below.
                 </li>
                 <li>Leave this page open — it updates on its own once the link is made.</li>
               </ol>
 
-              <Card tone="sunken" pad="tight" style={{ margin: 'var(--space-4) 0' }}>
-                <div className="row" style={{ gap: 'var(--space-3)' }}>
-                  <Loader2
-                    size={18}
-                    className="spin"
-                    color="var(--text-muted)"
-                    aria-hidden="true"
-                  />
-                  <p className="body-sm" style={{ margin: 0 }} role="status">
-                    Waiting for Telegram. Nothing to enter here — the bot completes the
-                    connection.
+              {pairing.error ? (
+                <Card tone="sunken" pad="tight" style={{ margin: 'var(--space-4) 0' }}>
+                  <p className="body-sm" style={{ margin: 0 }} role="alert">
+                    Your connect code could not be created. {pairing.error.message}
                   </p>
-                </div>
-              </Card>
+                </Card>
+              ) : (
+                <Card tone="sunken" pad="tight" style={{ margin: 'var(--space-4) 0' }}>
+                  <p className="caption" style={{ marginTop: 0, marginBottom: 'var(--space-2)' }}>
+                    Your connect code — valid for 15 minutes, single use.
+                  </p>
+                  <p
+                    style={{
+                      margin: 0,
+                      fontFamily: 'var(--font-mono, monospace)',
+                      fontSize: 'var(--text-h2)',
+                      letterSpacing: '0.18em',
+                      color: 'var(--text-heading)',
+                    }}
+                    aria-label={code ? `Connect code ${code.split('').join(' ')}` : 'Creating your connect code'}
+                  >
+                    {code ?? '········'}
+                  </p>
+                  {code && (
+                    <p className="caption" style={{ marginBottom: 0 }}>
+                      Send <code>/start {code}</code> to the bot.
+                    </p>
+                  )}
+                </Card>
+              )}
 
-              <Button variant="secondary" onClick={link.reload} loading={link.isFetching}>
-                Check again
-              </Button>
+              <div className="row row--wrap" style={{ gap: 'var(--space-2)' }}>
+                {deepLink && (
+                  // A real anchor, not a Button with an onClick: this navigates
+                  // somewhere, so it should behave like a link for keyboard,
+                  // middle-click and screen-reader users. Styled from the same
+                  // tokens as the primary button so it still reads as the main
+                  // action. Telegram fills the code in when the chat opens,
+                  // which is the whole point — nothing to retype.
+                  <a
+                    href={deepLink}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      height: 38,
+                      padding: '0 16px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--orbit-coral-500)',
+                      color: 'var(--text-on-accent)',
+                      boxShadow: 'var(--shadow-accent)',
+                      fontSize: 14,
+                      fontWeight: 500,
+                      textDecoration: 'none',
+                    }}
+                  >
+                    Open Telegram and connect
+                  </a>
+                )}
+                <Button variant="secondary" onClick={link.reload} loading={link.isFetching}>
+                  Check again
+                </Button>
+              </div>
+
+              <div className="row" style={{ gap: 'var(--space-3)', marginTop: 'var(--space-4)' }}>
+                <Loader2 size={18} className="spin" color="var(--text-muted)" aria-hidden="true" />
+                <p className="body-sm" style={{ margin: 0 }} role="status">
+                  Waiting for Telegram. This page updates itself once the bot confirms.
+                </p>
+              </div>
             </>
           )}
         </Card>

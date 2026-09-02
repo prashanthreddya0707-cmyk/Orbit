@@ -298,6 +298,25 @@ export interface TelegramLinksRow {
   updated_at: string;
 }
 
+/**
+ * Rows are never read by the client — the issuing RPC returns the code, and
+ * the webhook redeems it service-side. The type exists for the DB suites.
+ */
+export interface TelegramPairingCodesRow {
+  code: string;
+  user_id: string;
+  created_at: string;
+  expires_at: string;
+  consumed_at: string | null;
+  consumed_by_telegram_user_id: string | null;
+}
+
+/** What `issue_telegram_pairing_code()` hands back to the Telegram screen. */
+export interface TelegramPairingCode {
+  code: string;
+  expires_at: string;
+}
+
 export interface UserReportsRow {
   id: string;
   reported_user_id: string;
@@ -331,5 +350,5 @@ export interface WellnessGoalsRow {
   updated_at: string;
 }
 
-export const TABLE_NAMES = ['activity_events', 'admin_api_keys', 'admin_login_attempts', 'admin_slash_commands', 'ai_chat_messages', 'ai_reviews', 'focus_sessions', 'goals', 'legal_documents', 'notifications', 'parent_accountability_settings', 'parent_alerts', 'profiles', 'routine_instances', 'routines', 'session_events', 'tasks', 'telegram_command_logs', 'telegram_links', 'user_reports', 'wellness_entries', 'wellness_goals'] as const;
+export const TABLE_NAMES = ['activity_events', 'admin_api_keys', 'admin_login_attempts', 'admin_slash_commands', 'ai_chat_messages', 'ai_reviews', 'focus_sessions', 'goals', 'legal_documents', 'notifications', 'parent_accountability_settings', 'parent_alerts', 'profiles', 'routine_instances', 'routines', 'session_events', 'tasks', 'telegram_command_logs', 'telegram_links', 'telegram_pairing_codes', 'user_reports', 'wellness_entries', 'wellness_goals'] as const;
 export type TableName = (typeof TABLE_NAMES)[number];

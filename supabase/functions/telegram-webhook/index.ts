@@ -62,11 +62,14 @@ Deno.serve(async (req: Request) => {
     }
 
     const telegramUserId = String(message.from.id);
+    const telegramUsername = message.from.username ?? null;
     const chatId = message.chat.id;
     const rawText = message.text;
     const { command, argument } = parseCommand(rawText);
 
-    const result = await handleCommand(admin, { telegramUserId, command, argument });
+    const result = await handleCommand(admin, {
+      telegramUserId, telegramUsername, command, argument,
+    });
 
     await admin.from('telegram_command_logs').insert({
       user_id: result.userId ?? null,
@@ -97,9 +100,14 @@ type Outcome = { status: LogStatus; reply: string; userId?: string; activity?: s
 
 async function handleCommand(
   admin: SupabaseClient,
-  input: { telegramUserId: string; command: string; argument: string },
+  input: {
+    telegramUserId: string;
+    telegramUsername: string | null;
+    command: string;
+    argument: string;
+  },
 ): Promise<Outcome> {
-  const { telegramUserId, command, argument } = input;
+  const { telegramUserId, telegramUsername, command, argument } = input;
 
   const { data: link } = await admin
     .from('telegram_links')
@@ -107,12 +115,21 @@ async function handleCommand(
     .eq('telegram_user_id', telegramUserId)
     .maybeSingle();
 
+  // Pairing is handled before everything below, because everything below
+  // requires a link that only this branch can create. It is also deliberately
+  // not routed through admin_slash_commands: an operator switching /start off
+  // would leave no way for anyone to ever connect.
+  if (command === '/start') {
+    return await cmdStart(admin, { link, telegramUserId, telegramUsername, argument });
+  }
+
   if (!link) {
     return {
       status: 'no_match',
       reply:
         'This Telegram account is not connected to an Orbit account yet.\n\n' +
-        'Open Orbit, go to Profile → Telegram, and follow the connect instructions there.',
+        'Open Orbit, go to <b>Telegram</b> in the menu, and send me the connect code it shows you — ' +
+        'like <code>/start ABCD2345</code>.',
     };
   }
 
@@ -169,6 +186,106 @@ async function handleCommand(
         status: 'no_match',
         userId,
         reply: `${command} is listed but not implemented yet. Send /help for what works today.`,
+      };
+  }
+}
+
+/**
+ * /start — the pairing branch, and the only way a telegram_links row is ever
+ * created.
+ *
+ * Telegram delivers the code two ways and both land here: typed by hand as
+ * `/start ABCD2345`, or filled in automatically when the student taps a
+ * `t.me/<bot>?start=ABCD2345` deep link from the app. The redeem RPC does the
+ * real work under a row lock — this function's job is turning its status into
+ * a sentence a person can act on.
+ */
+async function cmdStart(
+  admin: SupabaseClient,
+  input: {
+    link: { user_id: string; is_active: boolean } | null;
+    telegramUserId: string;
+    telegramUsername: string | null;
+    argument: string;
+  },
+): Promise<Outcome> {
+  const { link, telegramUserId, telegramUsername, argument } = input;
+  const code = argument.trim();
+
+  if (!code) {
+    if (link) {
+      return {
+        status: 'ok',
+        userId: link.user_id,
+        reply: 'You are already connected. Send /help to see what I can do.',
+      };
+    }
+    return {
+      status: 'no_match',
+      reply:
+        'Welcome to Orbit 👋\n\n' +
+        'To connect this Telegram account, open Orbit, go to <b>Telegram</b> in the menu, ' +
+        'and send me the code it shows you — like <code>/start ABCD2345</code>.',
+    };
+  }
+
+  const { data, error } = await admin.rpc('redeem_telegram_pairing_code', {
+    p_code: code,
+    p_telegram_user_id: telegramUserId,
+    p_telegram_username: telegramUsername,
+  });
+
+  if (error) {
+    console.error(`telegram pairing rpc failed: ${error.message}`);
+    return {
+      status: 'no_match',
+      reply: 'I could not check that code just now. Please try again in a moment.',
+    };
+  }
+
+  const result = (data ?? {}) as { status?: string; full_name?: string; user_id?: string };
+
+  switch (result.status) {
+    case 'linked':
+      return {
+        status: 'ok',
+        userId: result.user_id,
+        reply:
+          `✅ Connected to ${escapeHtml(result.full_name ?? 'your Orbit account')}.\n\n` +
+          'You will get your Morning Brief here, and you can log without opening the app. ' +
+          'Send /help to see what I can do.',
+        activity: 'Connected Telegram',
+      };
+    case 'expired':
+      return {
+        status: 'no_match',
+        reply: 'That code has expired. Open Orbit’s Telegram page for a fresh one — they last 15 minutes.',
+      };
+    case 'already_used':
+      return {
+        status: 'no_match',
+        reply: 'That code has already been used. Open Orbit’s Telegram page to get a new one.',
+      };
+    case 'telegram_already_linked':
+      return {
+        status: 'no_match',
+        reply:
+          'This Telegram account is already connected to an Orbit account. ' +
+          'Disconnect it from that account’s Telegram page first.',
+      };
+    case 'account_already_linked':
+      return {
+        status: 'no_match',
+        reply:
+          'That Orbit account is already connected to a different Telegram account. ' +
+          'Disconnect it in the app first, then try again.',
+      };
+    case 'blocked':
+      return { status: 'denied', reply: 'This Orbit account is blocked. Please contact support.' };
+    default:
+      return {
+        status: 'no_match',
+        reply: 'That code is not valid. Check it and try again, or get a fresh one from Orbit’s Telegram page.',
       };
   }
 }

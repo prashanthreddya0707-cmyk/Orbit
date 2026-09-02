@@ -22,7 +22,14 @@ const BLOCKED = uuid(4);
  * plausible that all thirteen really are covered — adding a table here adds it
  * to every scenario at once.
  */
-const OWNER_TABLES: Array<{ table: string; columns: string; values: (u: string) => unknown[]; placeholders: string }> = [
+const OWNER_TABLES: Array<{
+  table: string;
+  columns: string;
+  values: (u: string) => unknown[];
+  placeholders: string;
+  /** Defaults to true. False where the row has no client INSERT path at all. */
+  clientInsertable?: boolean;
+}> = [
   { table: 'goals', columns: 'user_id, kind, description', placeholders: '$1, $2, $3',
     values: (u) => [u, 'short_term', 'a goal'] },
   { table: 'wellness_goals', columns: 'user_id', placeholders: '$1',
@@ -43,8 +50,10 @@ const OWNER_TABLES: Array<{ table: string; columns: string; values: (u: string) 
     values: (u) => [u, 'system', 'title', 'body'] },
   { table: 'parent_accountability_settings', columns: 'user_id, enabled', placeholders: '$1, false',
     values: (u) => [u] },
+  // Read-scoped like the rest, but NOT client-writable — pairing creates the
+  // row server-side. The dedicated block below covers its write rules.
   { table: 'telegram_links', columns: 'user_id, telegram_user_id', placeholders: '$1, $2',
-    values: (u) => [u, `tg-${u.slice(-4)}`] },
+    values: (u) => [u, `tg-${u.slice(-4)}`], clientInsertable: false },
   { table: 'session_events', columns: 'user_id, started_at', placeholders: '$1, now()',
     values: (u) => [u] },
 ];
@@ -120,7 +129,13 @@ describe.each(ALL_OWNER_TABLES)('owner-scoped table: %s', (table) => {
     await asUser(INTRUDER, async (c) => {
       await expectNoRowsAffected(
         c.query(`update public.${table} set updated_at = now() where user_id = $1`, [OWNER])
-          .catch((e) => { if (e.code === '42703') return { rowCount: 0 }; throw e; }),
+          // 42703: the table has no updated_at to touch. 42501: the grant
+          // itself is gone (telegram_links), which refuses harder than a
+          // policy filtering the row away. Both are correct refusals.
+          .catch((e) => {
+            if (e.code === '42703' || e.code === '42501') return { rowCount: 0 };
+            throw e;
+          }),
       );
     });
   });
@@ -132,7 +147,7 @@ describe.each(ALL_OWNER_TABLES)('owner-scoped table: %s', (table) => {
   });
 });
 
-describe.each(OWNER_TABLES)('write policies on $table', (t) => {
+describe.each(OWNER_TABLES.filter((t) => t.clientInsertable !== false))('write policies on $table', (t) => {
   it('lets the owner insert their own row', async () => {
     const result = await asUser(OWNER, (c) =>
       c.query(
@@ -161,6 +176,102 @@ describe.each(OWNER_TABLES)('write policies on $table', (t) => {
           `insert into public.${t.table} (${t.columns}) values (${t.placeholders})`,
           t.values(BLOCKED),
         )),
+    );
+    expect(err.code).toBe('42501');
+  });
+});
+
+describe('telegram_links — readable and deletable by the owner, never insertable', () => {
+  /**
+   * The point of the pairing migration. `telegram_user_id` is a string the
+   * browser would be choosing for itself, so a client INSERT here means anyone
+   * can claim — or squat — somebody else's Telegram account, and that person's
+   * /done and /wellness commands then act on the squatter's data. Only the
+   * webhook, which hears the id from Telegram itself, may write this row.
+   */
+  it('refuses the owner inserting their own link row', async () => {
+    const err = await expectDenied(
+      asUser(OWNER, (c) => c.query(
+        `insert into public.telegram_links (user_id, telegram_user_id) values ($1, $2)`,
+        [OWNER, 'tg-self-claim'],
+      )),
+    );
+    // No grant at all now, so Postgres refuses before any policy is consulted.
+    expect(err.code).toBe('42501');
+  });
+
+  it('refuses a student claiming someone else’s Telegram id', async () => {
+    const err = await expectDenied(
+      asUser(INTRUDER, (c) => c.query(
+        `insert into public.telegram_links (user_id, telegram_user_id) values ($1, $2)`,
+        [INTRUDER, 'tg-victims-account'],
+      )),
+    );
+    expect(err.code).toBe('42501');
+  });
+
+  it('refuses the owner updating their link row', async () => {
+    const err = await expectDenied(
+      asUser(OWNER, (c) => c.query(
+        `update public.telegram_links set telegram_user_id = 'tg-swapped' where user_id = $1`,
+        [OWNER],
+      )),
+    );
+    expect(err.code).toBe('42501');
+  });
+
+  it('still lets the owner read and disconnect their own link', async () => {
+    await db().query(
+      `insert into public.telegram_links (user_id, telegram_user_id)
+       values ($1, 'tg-owner-real') on conflict (user_id) do nothing`, [OWNER]);
+
+    const seen = await asUser(OWNER, async (c) =>
+      (await c.query(`select count(*)::int as n from public.telegram_links`)).rows[0].n);
+    expect(seen).toBe(1);
+
+    // Disconnect is a real client action and must keep working.
+    const deleted = await asUser(OWNER, async (c) =>
+      (await c.query(`delete from public.telegram_links where user_id = $1`, [OWNER])).rowCount);
+    expect(deleted).toBe(1);
+  });
+});
+
+describe('telegram_pairing_codes — no client access in either direction', () => {
+  beforeAll(async () => {
+    await db().query(
+      `insert into public.telegram_pairing_codes (code, user_id, expires_at)
+       values ('AAAA2345', $1, now() + interval '15 minutes')
+       on conflict (code) do nothing`, [OWNER]);
+  });
+
+  const COUNT = `select count(*)::int as n from public.telegram_pairing_codes`;
+  // A permission error and a zero count are equally correct refusals here.
+  const countOrZero = async (run: Promise<{ rows: { n: number }[] }>) => {
+    try {
+      return (await run).rows[0]!.n;
+    } catch {
+      return 0;
+    }
+  };
+
+  it('is unreadable by an anonymous visitor', async () => {
+    expect(await asAnon((c) => countOrZero(c.query(COUNT)))).toBe(0);
+  });
+
+  it('is unreadable by the student the code belongs to', async () => {
+    expect(await asUser(OWNER, (c) => countOrZero(c.query(COUNT)))).toBe(0);
+  });
+
+  it('is unreadable even by an admin', async () => {
+    expect(await asAdmin(ADMIN, (c) => countOrZero(c.query(COUNT)))).toBe(0);
+  });
+
+  it('cannot be written by a signed-in student', async () => {
+    const err = await expectDenied(
+      asUser(OWNER, (c) => c.query(
+        `insert into public.telegram_pairing_codes (code, user_id, expires_at)
+         values ('BBBB2345', $1, now() + interval '1 hour')`, [OWNER],
+      )),
     );
     expect(err.code).toBe('42501');
   });

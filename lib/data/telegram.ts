@@ -1,29 +1,48 @@
-import type { TelegramLinksRow } from '@/lib/types/database';
-import { requireAffected, supabase, unwrap, unwrapMaybe } from '@/lib/supabase/client';
+import type { TelegramLinksRow, TelegramPairingCode } from '@/lib/types/database';
+import { DataError, requireAffected, supabase, unwrap, unwrapMaybe } from '@/lib/supabase/client';
 
 /**
  * Telegram companion.
  *
- * Pairing is not a client flow. The student messages @OrbitBuddyBot, the
- * `telegram-webhook` Edge Function decides whether to create the link, and the
- * client only polls `getTelegramLink()` until the row appears. Phase 2's
- * `verifyPairingCode` is gone: it wrote the link row from the browser, which
- * would let anyone claim any Telegram id.
+ * Pairing is deliberately half client, half server. The app asks for a
+ * short-lived code (`issueTelegramPairingCode`), the student sends it to the
+ * bot, and `telegram-webhook` redeems it and writes the `telegram_links` row.
+ * The client never writes that row — its INSERT path is revoked at the
+ * database (see 20260902090000_telegram_pairing.sql). That split is the whole
+ * security argument: `telegram_user_id` is a string the browser could invent,
+ * and only Telegram itself can vouch that an id really belongs to the person
+ * holding the chat.
  *
- * KNOWN GAP (see the Phase 3 handoff): Phase 1's `telegram-webhook` has no
- * pairing branch — an unrecognised Telegram account is told to "follow the
- * connect instructions" in the app, and there is no code-issuing table or RPC on
- * the backend for those instructions to point at. Adding one would be a second
- * backend change, and Phase 3 sanctions exactly one (the analytics RPC), so this
- * is flagged rather than built. The screen therefore shows the real instructions
- * and polls; it no longer pretends a code will work.
+ * The screen therefore shows the code and polls `getTelegramLink()` until the
+ * row appears, rather than submitting anything itself.
  */
+
+/** The bot's @username, used for the t.me deep link. */
+export const TELEGRAM_BOT_USERNAME =
+  process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || 'OrbitBuddyBot';
 
 export async function getTelegramLink(): Promise<TelegramLinksRow | null> {
   return unwrapMaybe<TelegramLinksRow>(
     await supabase().from('telegram_links').select('*').maybeSingle(),
     'Your Telegram link',
   );
+}
+
+/**
+ * Issues (or returns the still-live) pairing code for the signed-in student.
+ *
+ * Calling this repeatedly is safe and returns the same code until it expires —
+ * the screen would otherwise rotate the code out from under someone in the
+ * middle of typing it into Telegram.
+ */
+export async function issueTelegramPairingCode(): Promise<TelegramPairingCode> {
+  const { data, error } = await supabase().rpc('issue_telegram_pairing_code');
+  if (error) throw new DataError(error.message, error.code ?? null);
+
+  // The function returns a one-row table, which PostgREST hands back as an array.
+  const row = (Array.isArray(data) ? data[0] : data) as TelegramPairingCode | undefined;
+  if (!row?.code) throw new DataError('Could not create a connect code. Please try again.');
+  return row;
 }
 
 export async function disconnectTelegram(): Promise<void> {

@@ -12,6 +12,7 @@ import { AdminUsersScreen } from '@/components/screens/admin/AdminUsersScreen';
 import { ProfileScreen } from '@/components/screens/user/ProfileScreen';
 import { WellnessScreen } from '@/components/screens/user/WellnessScreen';
 import { NotificationsScreen } from '@/components/screens/user/NotificationsScreen';
+import { TelegramScreen } from '@/components/screens/user/TelegramScreen';
 import { withDb } from '../integration/stack';
 import { asAdmin, asStudent, currentWorld, setUpWorld } from './world';
 import { ADMIN_PASSWORD } from '../integration/seed';
@@ -343,6 +344,53 @@ describe('Admin login lockout', () => {
     expect(await screen.findByText('Signed in to the console')).toBeInTheDocument();
     // Nothing about a code or an authenticator app is ever shown.
     expect(screen.queryByText(/6-digit code|authenticator/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('Telegram pairing', () => {
+  beforeEach(async () => {
+    await withDb((db) => db.query(`delete from public.telegram_links where user_id = $1`,
+      [currentWorld().studentId]));
+    await withDb((db) => db.query(`delete from public.telegram_pairing_codes where user_id = $1`,
+      [currentWorld().studentId]));
+  });
+
+  it('shows a real connect code, issued by the database for this student', async () => {
+    renderScreen(<TelegramScreen onNavigate={noop} />);
+    await screen.findByText('Connect Telegram');
+
+    // The code on screen must be the row the RPC actually wrote — a screen
+    // showing an invented code would fail at the bot with no way to tell why.
+    const code = await withDb(async (db) => {
+      for (let i = 0; i < 40; i++) {
+        const { rows } = await db.query(
+          `select code from public.telegram_pairing_codes where user_id = $1 and consumed_at is null`,
+          [currentWorld().studentId],
+        );
+        if (rows[0]) return String(rows[0].code);
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return null;
+    });
+
+    expect(code).toMatch(/^[A-Z0-9]{8}$/);
+    expect(await screen.findByText(code!)).toBeInTheDocument();
+  });
+
+  it('offers a deep link that carries the code, so nothing has to be retyped', async () => {
+    renderScreen(<TelegramScreen onNavigate={noop} />);
+    const link = await screen.findByRole('link', { name: /open telegram and connect/i });
+    expect(link.getAttribute('href')).toMatch(/^https:\/\/t\.me\/[^?]+\?start=[A-Z0-9]{8}$/);
+  });
+
+  it('shows the connected state instead once the link row exists', async () => {
+    await withDb((db) => db.query(
+      `insert into public.telegram_links (user_id, telegram_user_id, telegram_username)
+       values ($1, '58120931', 'ananyarao')`, [currentWorld().studentId]));
+
+    renderScreen(<TelegramScreen onNavigate={noop} />);
+    await screen.findByText('Connected');
+    expect(screen.queryByText('Connect Telegram')).not.toBeInTheDocument();
   });
 });
 

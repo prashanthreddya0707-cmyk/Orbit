@@ -79,6 +79,10 @@ const JWT_LESS_CALLERS: Record<string, string> = {
   wellness_score:             'push-telegram-brief and telegram-webhook',
   decrypt_api_key:            '_shared/ai.ts',
   log_wellness:               'telegram-webhook /wellness',
+  // Pairing is redeemed by the webhook, which holds no end-user JWT — the
+  // Telegram id in the message is the only subject, and it is passed as an
+  // argument rather than read from auth.uid().
+  redeem_telegram_pairing_code: 'telegram-webhook /start',
 };
 
 describe('no function reachable without a JWT may depend on auth.uid()', () => {
@@ -172,6 +176,7 @@ describe('functions that legitimately need auth.uid() fail closed without it', (
     'admin_set_user_blocked',
     'cancel_account_deletion',
     'generate_my_routine_instances',
+    'issue_telegram_pairing_code',
     'publish_legal_document',
     'request_account_deletion',
     'resolve_routine_instance',
