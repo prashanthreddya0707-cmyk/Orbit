@@ -10,7 +10,10 @@ import { ErrorState, LoadingState, SuccessState } from '@/components/states';
 import { adminLoginSchema, fieldErrors } from '@/lib/schemas';
 import { useScreenState } from '@/lib/state/screen-state';
 import { useSession } from '@/lib/state/session';
+import { useOrbitQuery, type AsyncResult } from '@/lib/state/use-orbit-query';
+import { qk } from '@/lib/state/queries';
 import * as auth from '@/lib/data/auth';
+import * as adminApi from '@/lib/data/admin';
 
 /**
  * Admin login — email and password, no second factor.
@@ -30,6 +33,13 @@ export function AdminLoginScreen({ onSuccess }: { onSuccess: () => void }) {
   const [submitting, setSubmitting] = React.useState(false);
   const [status, setStatus] = React.useState<auth.AdminLoginStatus | null>(null);
   const [done, setDone] = React.useState(false);
+
+  // `admin_platform_kpis()` refuses a caller that is not an admin session, so
+  // this cannot run before the sign-in resolves — hence `enabled: done`. It
+  // shares `qk.adminKpis()` with the dashboard, so clicking through to the
+  // console renders its tiles from this same cached read rather than
+  // re-querying.
+  const kpis = useOrbitQuery(qk.adminKpis(), () => adminApi.getPlatformKpis(), { enabled: done });
 
   const locked = status?.locked ?? false;
 
@@ -58,7 +68,18 @@ export function AdminLoginScreen({ onSuccess }: { onSuccess: () => void }) {
   if (state === 'loading') return <Wrapper><LoadingState label="Signing in to the console" /></Wrapper>;
   if (state === 'error') return <Wrapper><ErrorState screen="adminLogin" /></Wrapper>;
   if (state === 'success' || done) {
-    return <Wrapper><SuccessState screen="adminLogin" onAction={onSuccess} /></Wrapper>;
+    // `body` is left undefined for the `?state=success` switcher, which has no
+    // real session behind it and so must keep rendering the static prototype
+    // copy rather than firing a query that would be refused.
+    return (
+      <Wrapper>
+        <SuccessState
+          screen="adminLogin"
+          onAction={onSuccess}
+          body={done ? signedInBody(kpis) : undefined}
+        />
+      </Wrapper>
+    );
   }
 
   if (locked) {
@@ -117,6 +138,30 @@ export function AdminLoginScreen({ onSuccess }: { onSuccess: () => void }) {
       </Card>
     </Wrapper>
   );
+}
+
+/**
+ * The signed-in line, from `admin_platform_kpis()` rather than the prototype's
+ * fixed "1,248 users, 187 active right now".
+ *
+ * Sign-in has already succeeded by the time this renders, so a slow or failed
+ * KPI read must not read as a failed login: both degrade to a sentence without
+ * figures and leave the "Open admin dashboard" button in place. Showing a
+ * stale or invented number here would be worse than showing none — this is the
+ * first figure an operator sees, and they have no way to tell a placeholder
+ * from a real count.
+ *
+ * "active today" rather than the prototype's "active right now" because
+ * `active_today` counts distinct users with an activity event since midnight,
+ * which is what the dashboard and insights screens already call it. There is
+ * no live-presence figure in the KPI set to label "right now".
+ */
+function signedInBody(kpis: AsyncResult<adminApi.PlatformKpis>): string {
+  if (kpis.loading) return 'Loading platform figures…';
+  if (kpis.error || !kpis.data) return 'Platform figures are unavailable right now.';
+
+  const { registered_users: users, active_today: active } = kpis.data;
+  return `${users.toLocaleString()} ${users === 1 ? 'user' : 'users'}, ${active.toLocaleString()} active today.`;
 }
 
 function Wrapper({ children }: { children: React.ReactNode }) {

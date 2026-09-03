@@ -183,7 +183,7 @@ export const SCREEN_COPY = {
   },
   adminUsers: {
     emptyTitle: 'No users match that search',
-    emptyBody: 'Try a different name or email, or clear the search to see all 1,248 accounts.',
+    emptyBody: 'Try a different name or email, or clear the search to see the full directory.',
     emptyCta: 'Clear search',
     errorTitle: "Couldn't load the user list",
     errorBody: 'The directory didn’t respond. No accounts were changed.',
